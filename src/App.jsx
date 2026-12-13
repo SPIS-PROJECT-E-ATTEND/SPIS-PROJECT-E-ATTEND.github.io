@@ -818,6 +818,7 @@ const [loginLoading, setLoginLoading] = useState(false);
   const [qrScanError, setQrScanError] = useState("");
   const qrScannerRef = useRef(null);
   const qrProcessingRef = useRef(false);
+  const qrFeedbackTimerRef = useRef(null);
   const [showTeacherModal, setShowTeacherModal] = useState(false);
   const [editingTeacherId, setEditingTeacherId] = useState(null);
   const [teacherForm, setTeacherForm] = useState(emptyTeacherForm);
@@ -934,6 +935,47 @@ const [excelFileName, setExcelFileName] = useState("");
       mounted = false;
     };
   }, [session]);
+
+  useEffect(() => {
+    if (!session || students.length === 0) return;
+
+    let mounted = true;
+
+    async function preparePermanentQrCodes() {
+      try {
+        const entries = await Promise.all(
+          students.map(async (student) => [
+            student.lrn,
+            await QRCode.toDataURL(
+              createStudentQrPayload(
+                student,
+                session.user.id
+              ),
+              {
+                width: 220,
+                margin: 2,
+              }
+            ),
+          ])
+        );
+
+        if (mounted) {
+          setQrCodeData(Object.fromEntries(entries));
+        }
+      } catch (error) {
+        console.error(
+          "Unable to prepare permanent student QR codes:",
+          error
+        );
+      }
+    }
+
+    preparePermanentQrCodes();
+
+    return () => {
+      mounted = false;
+    };
+  }, [session, students]);
 
   // AUTOMATICALLY SAVE STUDENTS TO SUPABASE
   useEffect(() => {
@@ -1082,6 +1124,10 @@ const [excelFileName, setExcelFileName] = useState("");
           });
       }
       qrProcessingRef.current = false;
+      if (qrFeedbackTimerRef.current) {
+        clearTimeout(qrFeedbackTimerRef.current);
+        qrFeedbackTimerRef.current = null;
+      }
     };
   }, [activePage]);
 
@@ -1667,43 +1713,12 @@ async function exportStudentsToExcel() {
   }
   }
 
-  async function generateAllStudentQrCodes() {
-  if (!session) return;
-
-  try {
-    setQrScanError("");
-    const entries = await Promise.all(
-      students.map(async (student) => [
-        student.lrn,
-        await QRCode.toDataURL(
-          createStudentQrPayload(
-            student,
-            session.user.id
-          ),
-          {
-            width: 220,
-            margin: 2,
-          }
-        ),
-      ])
-    );
-    setQrCodeData(Object.fromEntries(entries));
-    setQrScanMessage(
-      `${entries.length} student QR code(s) generated.`
-    );
-  } catch (error) {
-    console.error("Unable to generate student QR codes:", error);
-    setQrScanError(
-      `Unable to generate QR codes: ${error.message || "Unknown error"}`
-    );
-  }
-  }
-
   async function handleQrScan(decodedText) {
   if (!session || qrProcessingRef.current) return;
 
   qrProcessingRef.current = true;
   setQrScanError("");
+  setQrScanMessage("");
 
   try {
     const payload = parseStudentQrPayload(decodedText);
@@ -1741,14 +1756,27 @@ async function exportStudentsToExcel() {
     const student = students.find(
       (item) => item.lrn === payload.lrn
     );
-    setQrScanMessage(
-      `Attendance recorded for ${student?.firstName || "student"} ${student?.lastName || payload.lrn}.`
-    );
+    const feedback = `Attendance recorded for ${student?.firstName || "student"} ${student?.lastName || payload.lrn} | ${student?.grade || ""} - ${student?.section || ""} | LRN ${payload.lrn} | Present`;
+    setQrScanMessage(feedback);
+    if (qrFeedbackTimerRef.current) {
+      clearTimeout(qrFeedbackTimerRef.current);
+    }
+    qrFeedbackTimerRef.current = setTimeout(() => {
+      setQrScanMessage("");
+      qrFeedbackTimerRef.current = null;
+    }, 10000);
   } catch (error) {
     console.error("Unable to record QR attendance:", error);
-    setQrScanError(
-      error.message || "Unable to record QR attendance."
-    );
+    const feedback =
+      error.message || "Unable to record QR attendance.";
+    setQrScanError(feedback);
+    if (qrFeedbackTimerRef.current) {
+      clearTimeout(qrFeedbackTimerRef.current);
+    }
+    qrFeedbackTimerRef.current = setTimeout(() => {
+      setQrScanError("");
+      qrFeedbackTimerRef.current = null;
+    }, 10000);
   } finally {
     setTimeout(() => {
       qrProcessingRef.current = false;
@@ -3288,13 +3316,6 @@ function renderImportModal() {
               attendance.
             </p>
           </div>
-          <button
-            className="primary-button"
-            onClick={generateAllStudentQrCodes}
-            disabled={students.length === 0}
-          >
-            Generate All QR Codes
-          </button>
         </div>
 
         <div className="qr-layout">
@@ -3397,14 +3418,6 @@ function renderImportModal() {
                       </td>
                       <td>
                         <div className="action-buttons">
-                          <button
-                            className="edit-button"
-                            onClick={() =>
-                              generateStudentQr(student)
-                            }
-                          >
-                            Generate
-                          </button>
                           <button
                             className="archive-button"
                             onClick={() =>
