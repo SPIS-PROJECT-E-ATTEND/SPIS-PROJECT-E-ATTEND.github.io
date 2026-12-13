@@ -14,13 +14,31 @@ ALTER TABLE public.students
   ADD COLUMN IF NOT EXISTS status text,
   ADD COLUMN IF NOT EXISTS photo text,
   ADD COLUMN IF NOT EXISTS parent_user_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS qr_token uuid,
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
+CREATE UNIQUE INDEX IF NOT EXISTS notifications_recipient_student_date_key
+  ON public.notifications (
+    recipient_user_id,
+    student_lrn,
+    attendance_date
+  );
 
 ALTER TABLE public.students
   ALTER COLUMN id SET DEFAULT gen_random_uuid();
 
+UPDATE public.students
+SET qr_token = gen_random_uuid()
+WHERE qr_token IS NULL;
+
+ALTER TABLE public.students
+  ALTER COLUMN qr_token SET NOT NULL;
+
 CREATE UNIQUE INDEX IF NOT EXISTS students_user_lrn_key
   ON public.students (user_id, lrn);
+
+CREATE UNIQUE INDEX IF NOT EXISTS students_qr_token_key
+  ON public.students (qr_token);
 
 ALTER TABLE public.students ENABLE ROW LEVEL SECURITY;
 
@@ -198,13 +216,23 @@ CREATE POLICY "Parents can read linked students"
   ON public.students FOR SELECT TO authenticated
   USING ((SELECT auth.uid()) = parent_user_id);
 
+DROP FUNCTION IF EXISTS public.record_qr_attendance(
+  uuid,
+  text,
+  date,
+  text,
+  text,
+  text
+);
+
 CREATE OR REPLACE FUNCTION public.record_qr_attendance(
   p_class_id uuid,
   p_student_lrn text,
   p_attendance_date date,
   p_school_year text,
   p_status text,
-  p_remarks text
+  p_remarks text,
+  p_qr_token uuid
 )
 RETURNS void
 LANGUAGE plpgsql
@@ -214,6 +242,16 @@ AS $$
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.students
+    WHERE user_id = auth.uid()
+      AND lrn = p_student_lrn
+      AND qr_token = p_qr_token
+  ) THEN
+    RAISE EXCEPTION 'Invalid or unregistered QR token';
   END IF;
 
   INSERT INTO public.notifications (
@@ -278,7 +316,8 @@ GRANT EXECUTE ON FUNCTION public.record_qr_attendance(
   date,
   text,
   text,
-  text
+  text,
+  uuid
 ) TO authenticated;
 
 ALTER TABLE public.attendance ENABLE ROW LEVEL SECURITY;

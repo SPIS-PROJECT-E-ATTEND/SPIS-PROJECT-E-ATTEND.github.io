@@ -19,6 +19,7 @@ const initialStudents = [
     schoolYear: "2026-2027",
     status: "Enrolled",
     photo: "",
+    qrToken: "11111111-1111-4111-8111-111111111111",
   },
   {
     id: 2,
@@ -31,6 +32,7 @@ const initialStudents = [
     schoolYear: "2026-2027",
     status: "Enrolled",
     photo: "",
+    qrToken: "22222222-2222-4222-8222-222222222222",
   },
 ];
 
@@ -81,6 +83,7 @@ function createStudentQrPayload(student, userId) {
     type: "PROJECT_E_ATTEND",
     userId,
     lrn: student.lrn,
+    qrToken: student.qrToken,
   });
 }
 
@@ -90,21 +93,20 @@ function parseStudentQrPayload(payload) {
 
     if (
       parsed?.type === "PROJECT_E_ATTEND" &&
-      typeof parsed.lrn === "string"
+      typeof parsed.lrn === "string" &&
+      typeof parsed.qrToken === "string"
     ) {
       return {
         lrn: parsed.lrn,
         userId: parsed.userId || "",
+        qrToken: parsed.qrToken,
       };
     }
   } catch {
     // Raw LRN payloads remain supported for older QR codes.
   }
 
-  return {
-    lrn: payload.trim(),
-    userId: "",
-  };
+  throw new Error("This QR code is not a valid PROJECT E-ATTEND code.");
 }
 
 const emptyForm = {
@@ -118,6 +120,7 @@ const emptyForm = {
   status: "Enrolled",
   photo: "",
   parentUserId: "",
+  qrToken: "",
 };
 
 const emptyTeacherForm = {
@@ -476,6 +479,7 @@ function toSupabaseStudent(student, userId) {
     status: student.status,
     photo: student.photo,
     parent_user_id: student.parentUserId || null,
+    qr_token: student.qrToken || crypto.randomUUID(),
   };
 }
 
@@ -492,6 +496,7 @@ function fromSupabaseStudent(student) {
     status: student.status,
     photo: student.photo || "",
     parentUserId: student.parent_user_id || "",
+    qrToken: student.qr_token || "",
   };
 }
 
@@ -752,6 +757,7 @@ async function markNotificationRead(notificationId) {
 
 async function recordQrAttendance(
   studentLrn,
+  qrToken,
   userId,
   students,
   classes
@@ -763,6 +769,12 @@ async function recordQrAttendance(
   if (!student) {
     throw new Error(
       "This QR code does not match a registered student."
+    );
+  }
+
+  if (!student.qrToken || student.qrToken !== qrToken) {
+    throw new Error(
+      "This QR code is invalid or has been replaced."
     );
   }
 
@@ -789,6 +801,7 @@ async function recordQrAttendance(
       p_school_year: student.schoolYear,
       p_status: "Present",
       p_remarks: "QR scan",
+      p_qr_token: qrToken,
     }
   );
 
@@ -1529,6 +1542,7 @@ function importValidStudents() {
     return {
       ...student,
       id: Date.now() + index,
+      qrToken: crypto.randomUUID(),
     };
   });
 
@@ -1829,6 +1843,7 @@ async function exportStudentsToExcel() {
 
     const record = await recordQrAttendance(
       payload.lrn,
+      payload.qrToken,
       session.user.id,
       students,
       classes
@@ -2104,7 +2119,12 @@ async function exportStudentsToExcel() {
       setStudents((previous) =>
         previous.map((student) =>
           student.id === editingId
-            ? { ...formData, id: editingId }
+            ? {
+                ...formData,
+                id: editingId,
+                qrToken:
+                  formData.qrToken || crypto.randomUUID(),
+              }
             : student
         )
       );
@@ -2114,6 +2134,7 @@ async function exportStudentsToExcel() {
         {
           ...formData,
           id: Date.now(),
+          qrToken: crypto.randomUUID(),
         },
       ]);
     }
