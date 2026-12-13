@@ -34,7 +34,7 @@ const initialStudents = [
 const menuItems = [
   { name: "Dashboard", icon: "▦" },
   { name: "Students", icon: "♙" },
-  { name: "Teachers & Classes", icon: "♧" },
+  { name: "Advisers & Classes", icon: "♧" },
   { name: "Attendance", icon: "▣" },
   { name: "QR Management", icon: "▦" },
   { name: "Reports", icon: "▤" },
@@ -505,7 +505,7 @@ const [excelFileName, setExcelFileName] = useState("");
         );
         if (mounted) {
           setTeachersClassesError(
-            "Unable to load Teachers & Classes. Run the Supabase migration and check table permissions."
+            "Unable to load Advisers & Classes. Run the Supabase migration and check table permissions."
           );
           setTeachersClassesLoadedFor(session.user.id);
         }
@@ -538,7 +538,7 @@ const [excelFileName, setExcelFileName] = useState("");
           error
         );
         setTeachersClassesError(
-          "Unable to save Teachers & Classes. Check the Supabase tables and permissions."
+          "Unable to save Advisers & Classes. Check the Supabase tables and permissions."
         );
       }
     }
@@ -1375,8 +1375,8 @@ async function handleLogout() {
     );
     setSuccessMessage(
       editingTeacherId
-        ? "Teacher record updated."
-        : "Teacher record added."
+        ? "Adviser record updated."
+        : "Adviser record added."
     );
     setTeachersClassesError("");
     closeTeacherModal();
@@ -1466,7 +1466,7 @@ async function handleLogout() {
       <div className="teachers-classes-page">
         <div className="module-header">
           <div>
-            <h2>Teachers & Classes</h2>
+            <h2>Advisers & Classes</h2>
             <p>
               Manage faculty records and organize school classes.
             </p>
@@ -1480,17 +1480,17 @@ async function handleLogout() {
                 : openClassModal()
             }
           >
-            + Add {teachersClassesTab === "Teachers" ? "Teacher" : "Class"}
+            + Add {teachersClassesTab === "Teachers" ? "Adviser" : "Class"}
           </button>
         </div>
 
         <div className="module-summary">
           <div>
-            <span>Total Teachers</span>
+            <span>Total Advisers</span>
             <strong>{teachers.length}</strong>
           </div>
           <div>
-            <span>Active Teachers</span>
+            <span>Active Advisers</span>
             <strong>{activeTeachers.length}</strong>
           </div>
           <div>
@@ -1506,7 +1506,7 @@ async function handleLogout() {
             }
             onClick={() => setTeachersClassesTab("Teachers")}
           >
-            Teachers
+            Advisers
           </button>
           <button
             className={
@@ -1521,14 +1521,14 @@ async function handleLogout() {
         {teachersClassesTab === "Teachers" ? (
           <div className="table-panel">
             <div className="module-table-title">
-              <h3>Faculty Records</h3>
-              <p>Teacher profiles and assigned subjects.</p>
+              <h3>Adviser Records</h3>
+              <p>Adviser profiles and assigned subjects.</p>
             </div>
             <div className="table-responsive">
               <table className="students-table">
                 <thead>
                   <tr>
-                    <th>Teacher</th>
+                    <th>Adviser</th>
                     <th>Employee ID</th>
                     <th>Email</th>
                     <th>Subject</th>
@@ -1600,7 +1600,7 @@ async function handleLogout() {
                   {teachers.length === 0 && (
                     <tr>
                       <td colSpan="6" className="empty-state">
-                        No teacher records yet.
+                        No adviser records yet.
                       </td>
                     </tr>
                   )}
@@ -1674,10 +1674,10 @@ async function handleLogout() {
                 <div>
                   <h2>
                     {editingTeacherId
-                      ? "Edit Teacher"
-                      : "Add Teacher"}
+                      ? "Edit Adviser"
+                      : "Add Adviser"}
                   </h2>
-                  <p>Enter the teacher's information.</p>
+                  <p>Enter the adviser's information.</p>
                 </div>
                 <button
                   className="close-button"
@@ -1791,7 +1791,7 @@ async function handleLogout() {
                     Cancel
                   </button>
                   <button type="submit" className="primary-button">
-                    Save Teacher
+                    Save Adviser
                   </button>
                 </div>
               </form>
@@ -2346,7 +2346,7 @@ console.log("PROJECT E-ATTEND: APP COMPONENT LOADED");
   renderDashboard()
 ) : activePage === "Students" ? (
   renderStudentsPage()
-) : activePage === "Teachers & Classes" ? (
+) : activePage === "Advisers & Classes" ? (
   renderTeachersClassesPage()
 ) : (
   <div className="panel coming-soon">
