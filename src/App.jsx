@@ -452,14 +452,33 @@ async function saveStudentsToSupabase(students, userId) {
   );
 
   const batchSize = 5;
+  const maxAttempts = 3;
 
   for (let index = 0; index < records.length; index += batchSize) {
     const batch = records.slice(index, index + batchSize);
-    const { error } = await supabase
-      .from("students")
-      .upsert(batch, { onConflict: "user_id,lrn" });
 
-    if (error) throw error;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const { error } = await supabase
+          .from("students")
+          .upsert(batch, { onConflict: "user_id,lrn" });
+
+        if (error) throw error;
+        break;
+      } catch (error) {
+        const isFetchFailure =
+          error instanceof TypeError &&
+          error.message === "Failed to fetch";
+
+        if (!isFetchFailure || attempt === maxAttempts) {
+          throw error;
+        }
+
+        await new Promise((resolve) =>
+          setTimeout(resolve, attempt * 500)
+        );
+      }
+    }
   }
 }
 
