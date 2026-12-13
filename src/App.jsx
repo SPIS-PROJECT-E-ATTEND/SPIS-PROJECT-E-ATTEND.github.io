@@ -593,6 +593,7 @@ const [loginLoading, setLoginLoading] = useState(false);
 
   const [students, setStudents] = useState(initialStudents);
   const [studentsLoaded, setStudentsLoaded] = useState(false);
+  const [studentsLoading, setStudentsLoading] = useState(false);
   const [studentsError, setStudentsError] = useState("");
   const [teachers, setTeachers] = useState([]);
   const [classes, setClasses] = useState([]);
@@ -654,52 +655,61 @@ const [excelFileName, setExcelFileName] = useState("");
   useEffect(() => {
     if (!session) {
       setStudentsLoaded(false);
+      setStudentsLoading(false);
       return;
     }
 
     let mounted = true;
 
     async function loadSavedStudents() {
+      setStudentsLoading(true);
+
+      let localStudents = [];
+
+      try {
+        localStudents = await loadStudentsFromDatabase();
+
+        if (mounted) {
+          setStudents(
+            localStudents.length > 0
+              ? localStudents
+              : initialStudents
+          );
+        }
+      } catch (error) {
+        console.error("Unable to load local student backup:", error);
+
+        if (mounted) {
+          setStudents(initialStudents);
+        }
+      }
+
       try {
         setStudentsError("");
         const savedStudents = await loadStudentsFromSupabase();
-        const localStudents = await loadStudentsFromDatabase();
 
-        if (savedStudents.length > 0 || localStudents.length > 0) {
-          if (mounted) {
-            setStudents(
-              mergeStudentRecords(localStudents, savedStudents)
-            );
-          }
-        } else {
-          if (mounted) {
-            setStudents(initialStudents);
-          }
-        }
-
-        if (mounted) setStudentsLoaded(true);
-      } catch (error) {
-        console.error("Unable to load cloud student records:", error);
         if (mounted) {
-          try {
-            const localStudents = await loadStudentsFromDatabase();
-            setStudents(
-              localStudents.length > 0
+          setStudents(
+            savedStudents.length > 0
+              ? mergeStudentRecords(localStudents, savedStudents)
+              : localStudents.length > 0
                 ? localStudents
                 : initialStudents
-            );
-          } catch (localError) {
-            console.error(
-              "Unable to load local student backup:",
-              localError
-            );
-          }
+          );
+        }
+      } catch (error) {
+        console.error("Unable to load cloud student records:", error);
 
+        if (mounted) {
           setStudentsError(
             "Unable to load cloud student records. Check the Supabase table and permissions."
           );
-          setStudentsLoaded(true);
         }
+      }
+
+      if (mounted) {
+        setStudentsLoaded(true);
+        setStudentsLoading(false);
       }
     }
 
@@ -1438,6 +1448,11 @@ async function handleLogout() {
               Manage and monitor learner records of San Pascual Integrated
               School.
             </p>
+            {studentsLoading && (
+              <p className="student-sync-status">
+                Loading the latest student records...
+              </p>
+            )}
           </div>
 
           <div className="header-actions">
