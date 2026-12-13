@@ -386,24 +386,8 @@ async function saveStudentsToDatabase(students) {
   });
 }
 
-function createCloudStudentId(userId, lrn) {
-  let hash = 0;
-  const source = `${userId}:${lrn}`;
-
-  for (let index = 0; index < source.length; index += 1) {
-    hash = (hash * 31 + source.charCodeAt(index)) >>> 0;
-  }
-
-  const hex = hash.toString(16).padStart(8, "0");
-  const secondHex = (hash ^ 0x5a5a5a5a)
-    .toString(16)
-    .padStart(8, "0");
-
-  return `${hex.slice(0, 8)}-${secondHex.slice(0, 4)}-4${secondHex.slice(1, 4)}-8${secondHex.slice(1, 4)}-${hex}${secondHex}`;
-}
-
 function toSupabaseStudent(student, userId) {
-  const record = {
+  return {
     user_id: userId,
     lrn: student.lrn,
     first_name: student.firstName,
@@ -415,10 +399,6 @@ function toSupabaseStudent(student, userId) {
     status: student.status,
     photo: student.photo,
   };
-
-  record.id = createCloudStudentId(userId, student.lrn);
-
-  return record;
 }
 
 function fromSupabaseStudent(student) {

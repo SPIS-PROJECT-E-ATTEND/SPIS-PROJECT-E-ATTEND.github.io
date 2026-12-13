@@ -7,12 +7,16 @@ ALTER TABLE public.students
   ADD COLUMN IF NOT EXISTS first_name text,
   ADD COLUMN IF NOT EXISTS middle_name text,
   ADD COLUMN IF NOT EXISTS last_name text,
+  ADD COLUMN IF NOT EXISTS full_name text,
   ADD COLUMN IF NOT EXISTS grade text,
   ADD COLUMN IF NOT EXISTS section text,
   ADD COLUMN IF NOT EXISTS school_year text,
   ADD COLUMN IF NOT EXISTS status text,
   ADD COLUMN IF NOT EXISTS photo text,
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
+ALTER TABLE public.students
+  ALTER COLUMN id SET DEFAULT gen_random_uuid();
 
 CREATE UNIQUE INDEX IF NOT EXISTS students_user_lrn_key
   ON public.students (user_id, lrn);
@@ -68,6 +72,15 @@ ALTER TABLE public.teachers
   ADD COLUMN IF NOT EXISTS subject text,
   ADD COLUMN IF NOT EXISTS status text DEFAULT 'Active',
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
+-- Older versions allowed only one teacher per user. Remove that constraint
+-- so the composite (user_id, employee_id) key can support multiple advisers.
+ALTER TABLE public.teachers
+  DROP CONSTRAINT IF EXISTS teachers_user_id_key;
+
+-- Some older tables created this as a standalone unique index instead of a
+-- constraint. Remove it too so it cannot reject additional advisers.
+DROP INDEX IF EXISTS public.teachers_user_id_key;
 
 CREATE UNIQUE INDEX IF NOT EXISTS teachers_user_employee_key
   ON public.teachers (user_id, employee_id);
