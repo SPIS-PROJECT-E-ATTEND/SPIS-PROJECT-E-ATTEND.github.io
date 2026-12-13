@@ -58,6 +58,17 @@ CREATE TABLE IF NOT EXISTS public.teachers (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.teachers
+  ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS employee_id text,
+  ADD COLUMN IF NOT EXISTS first_name text,
+  ADD COLUMN IF NOT EXISTS middle_name text,
+  ADD COLUMN IF NOT EXISTS last_name text,
+  ADD COLUMN IF NOT EXISTS email text,
+  ADD COLUMN IF NOT EXISTS subject text,
+  ADD COLUMN IF NOT EXISTS status text DEFAULT 'Active',
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
 CREATE UNIQUE INDEX IF NOT EXISTS teachers_user_employee_key
   ON public.teachers (user_id, employee_id);
 
@@ -71,6 +82,15 @@ CREATE TABLE IF NOT EXISTS public.classes (
   adviser_id uuid REFERENCES public.teachers(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.classes
+  ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS grade text,
+  ADD COLUMN IF NOT EXISTS section text,
+  ADD COLUMN IF NOT EXISTS school_year text,
+  ADD COLUMN IF NOT EXISTS subject text,
+  ADD COLUMN IF NOT EXISTS adviser_id uuid REFERENCES public.teachers(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 
 CREATE UNIQUE INDEX IF NOT EXISTS classes_user_grade_section_year_key
   ON public.classes (user_id, grade, section, school_year);
