@@ -43,3 +43,79 @@ CREATE POLICY "Users can delete their own students"
   ON public.students FOR DELETE
   TO authenticated
   USING ((SELECT auth.uid()) = user_id);
+
+-- Teachers and classes for Teachers & Classes module.
+CREATE TABLE IF NOT EXISTS public.teachers (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  employee_id text NOT NULL,
+  first_name text NOT NULL,
+  middle_name text,
+  last_name text NOT NULL,
+  email text,
+  subject text,
+  status text NOT NULL DEFAULT 'Active',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS teachers_user_employee_key
+  ON public.teachers (user_id, employee_id);
+
+CREATE TABLE IF NOT EXISTS public.classes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  grade text NOT NULL,
+  section text NOT NULL,
+  school_year text NOT NULL,
+  subject text,
+  adviser_id uuid REFERENCES public.teachers(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS classes_user_grade_section_year_key
+  ON public.classes (user_id, grade, section, school_year);
+
+ALTER TABLE public.teachers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.classes ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can read their own teachers" ON public.teachers;
+CREATE POLICY "Users can read their own teachers"
+  ON public.teachers FOR SELECT TO authenticated
+  USING ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users can insert their own teachers" ON public.teachers;
+CREATE POLICY "Users can insert their own teachers"
+  ON public.teachers FOR INSERT TO authenticated
+  WITH CHECK ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users can update their own teachers" ON public.teachers;
+CREATE POLICY "Users can update their own teachers"
+  ON public.teachers FOR UPDATE TO authenticated
+  USING ((SELECT auth.uid()) = user_id)
+  WITH CHECK ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users can delete their own teachers" ON public.teachers;
+CREATE POLICY "Users can delete their own teachers"
+  ON public.teachers FOR DELETE TO authenticated
+  USING ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users can read their own classes" ON public.classes;
+CREATE POLICY "Users can read their own classes"
+  ON public.classes FOR SELECT TO authenticated
+  USING ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users can insert their own classes" ON public.classes;
+CREATE POLICY "Users can insert their own classes"
+  ON public.classes FOR INSERT TO authenticated
+  WITH CHECK ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users can update their own classes" ON public.classes;
+CREATE POLICY "Users can update their own classes"
+  ON public.classes FOR UPDATE TO authenticated
+  USING ((SELECT auth.uid()) = user_id)
+  WITH CHECK ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users can delete their own classes" ON public.classes;
+CREATE POLICY "Users can delete their own classes"
+  ON public.classes FOR DELETE TO authenticated
+  USING ((SELECT auth.uid()) = user_id);

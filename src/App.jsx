@@ -54,6 +54,24 @@ const emptyForm = {
   photo: "",
 };
 
+const emptyTeacherForm = {
+  employeeId: "",
+  firstName: "",
+  middleName: "",
+  lastName: "",
+  email: "",
+  subject: "",
+  status: "Active",
+};
+
+const emptyClassForm = {
+  grade: "",
+  section: "",
+  schoolYear: "2026-2027",
+  subject: "",
+  adviserId: "",
+};
+
 const DB_NAME = "ProjectEAttendDB";
 const DB_VERSION = 1;
 const STORE_NAME = "students";
@@ -201,6 +219,108 @@ async function saveStudentsToSupabase(students, userId) {
   if (error) throw error;
 }
 
+function toSupabaseTeacher(teacher, userId) {
+  return {
+    id: teacher.id,
+    user_id: userId,
+    employee_id: teacher.employeeId,
+    first_name: teacher.firstName,
+    middle_name: teacher.middleName,
+    last_name: teacher.lastName,
+    email: teacher.email,
+    subject: teacher.subject,
+    status: teacher.status,
+  };
+}
+
+function fromSupabaseTeacher(teacher) {
+  return {
+    id: teacher.id,
+    employeeId: teacher.employee_id,
+    firstName: teacher.first_name,
+    middleName: teacher.middle_name || "",
+    lastName: teacher.last_name,
+    email: teacher.email || "",
+    subject: teacher.subject || "",
+    status: teacher.status,
+  };
+}
+
+function toSupabaseClass(classRecord, userId) {
+  return {
+    id: classRecord.id,
+    user_id: userId,
+    grade: classRecord.grade,
+    section: classRecord.section,
+    school_year: classRecord.schoolYear,
+    subject: classRecord.subject,
+    adviser_id: classRecord.adviserId || null,
+  };
+}
+
+function fromSupabaseClass(classRecord) {
+  return {
+    id: classRecord.id,
+    grade: classRecord.grade,
+    section: classRecord.section,
+    schoolYear: classRecord.school_year,
+    subject: classRecord.subject || "",
+    adviserId: classRecord.adviser_id || "",
+  };
+}
+
+async function loadTeachersFromSupabase() {
+  const { data, error } = await supabase
+    .from("teachers")
+    .select("*")
+    .order("last_name", { ascending: true });
+
+  if (error) throw error;
+
+  return (data || []).map(fromSupabaseTeacher);
+}
+
+async function loadClassesFromSupabase() {
+  const { data, error } = await supabase
+    .from("classes")
+    .select("*")
+    .order("grade", { ascending: true });
+
+  if (error) throw error;
+
+  return (data || []).map(fromSupabaseClass);
+}
+
+async function saveTeachersToSupabase(teachers, userId) {
+  if (teachers.length === 0) return;
+
+  const { error } = await supabase
+    .from("teachers")
+    .upsert(
+      teachers.map((teacher) => toSupabaseTeacher(teacher, userId)),
+      { onConflict: "user_id,employee_id" }
+    );
+
+  if (error) throw error;
+}
+
+async function saveClassesToSupabase(classes, userId) {
+  if (classes.length === 0) return;
+
+  const { error } = await supabase
+    .from("classes")
+    .upsert(
+      classes.map((classRecord) =>
+        toSupabaseClass(classRecord, userId)
+      ),
+      {
+        onConflict: "user_id,grade,section,school_year",
+      }
+    );
+
+  if (error) throw error;
+}
+
 function App() {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -217,6 +337,20 @@ const [loginLoading, setLoginLoading] = useState(false);
   const [students, setStudents] = useState(initialStudents);
   const [studentsLoaded, setStudentsLoaded] = useState(false);
   const [studentsError, setStudentsError] = useState("");
+  const [teachers, setTeachers] = useState([]);
+  const [classes, setClasses] = useState([]);
+  const [teachersClassesLoadedFor, setTeachersClassesLoadedFor] =
+    useState(null);
+  const [teachersClassesError, setTeachersClassesError] =
+    useState("");
+  const [teachersClassesTab, setTeachersClassesTab] =
+    useState("Teachers");
+  const [showTeacherModal, setShowTeacherModal] = useState(false);
+  const [editingTeacherId, setEditingTeacherId] = useState(null);
+  const [teacherForm, setTeacherForm] = useState(emptyTeacherForm);
+  const [showClassModal, setShowClassModal] = useState(false);
+  const [editingClassId, setEditingClassId] = useState(null);
+  const [classForm, setClassForm] = useState(emptyClassForm);
   const [searchTerm, setSearchTerm] = useState("");
   const [gradeFilter, setGradeFilter] = useState("All Grades");
   const [statusFilter, setStatusFilter] = useState("All Status");
@@ -343,6 +477,74 @@ const [excelFileName, setExcelFileName] = useState("");
 
     saveStudentRecords();
   }, [students, studentsLoaded, session]);
+
+  useEffect(() => {
+    if (!session) {
+      return;
+    }
+
+    let mounted = true;
+
+    async function loadTeachersAndClasses() {
+      try {
+        setTeachersClassesError("");
+        const [savedTeachers, savedClasses] = await Promise.all([
+          loadTeachersFromSupabase(),
+          loadClassesFromSupabase(),
+        ]);
+
+        if (mounted) {
+          setTeachers(savedTeachers);
+          setClasses(savedClasses);
+          setTeachersClassesLoadedFor(session.user.id);
+        }
+      } catch (error) {
+        console.error(
+          "Unable to load teachers and classes:",
+          error
+        );
+        if (mounted) {
+          setTeachersClassesError(
+            "Unable to load Teachers & Classes. Run the Supabase migration and check table permissions."
+          );
+          setTeachersClassesLoadedFor(session.user.id);
+        }
+      }
+    }
+
+    loadTeachersAndClasses();
+
+    return () => {
+      mounted = false;
+    };
+  }, [session]);
+
+  const teachersClassesLoaded =
+    session?.user?.id === teachersClassesLoadedFor;
+
+  useEffect(() => {
+    if (!teachersClassesLoaded || !session) return;
+
+    async function saveTeachersAndClasses() {
+      try {
+        await Promise.all([
+          saveTeachersToSupabase(teachers, session.user.id),
+          saveClassesToSupabase(classes, session.user.id),
+        ]);
+        setTeachersClassesError("");
+      } catch (error) {
+        console.error(
+          "Unable to save teachers and classes:",
+          error
+        );
+        setTeachersClassesError(
+          "Unable to save Teachers & Classes. Check the Supabase tables and permissions."
+        );
+      }
+    }
+
+    saveTeachersAndClasses();
+  }, [teachers, classes, teachersClassesLoaded, session]);
 
     function handlePhotoFilesChange(event) {
     setPhotoFiles(Array.from(event.target.files || []));
@@ -1117,6 +1319,617 @@ async function handleLogout() {
     );
   }
 
+  function openTeacherModal(teacher = null) {
+    if (teacher) {
+      setEditingTeacherId(teacher.id);
+      setTeacherForm({
+        employeeId: teacher.employeeId,
+        firstName: teacher.firstName,
+        middleName: teacher.middleName,
+        lastName: teacher.lastName,
+        email: teacher.email,
+        subject: teacher.subject,
+        status: teacher.status,
+      });
+    } else {
+      setEditingTeacherId(null);
+      setTeacherForm(emptyTeacherForm);
+    }
+    setShowTeacherModal(true);
+  }
+
+  function closeTeacherModal() {
+    setShowTeacherModal(false);
+    setEditingTeacherId(null);
+    setTeacherForm(emptyTeacherForm);
+  }
+
+  function handleTeacherSubmit(event) {
+    event.preventDefault();
+
+    const duplicateEmployee = teachers.some(
+      (teacher) =>
+        teacher.employeeId.trim().toLowerCase() ===
+          teacherForm.employeeId.trim().toLowerCase() &&
+        teacher.id !== editingTeacherId
+    );
+
+    if (duplicateEmployee) {
+      setTeachersClassesError(
+        "This employee ID is already registered."
+      );
+      return;
+    }
+
+    const record = {
+      ...teacherForm,
+      id: editingTeacherId || crypto.randomUUID(),
+    };
+
+    setTeachers((previous) =>
+      editingTeacherId
+        ? previous.map((teacher) =>
+            teacher.id === editingTeacherId ? record : teacher
+          )
+        : [...previous, record]
+    );
+    setSuccessMessage(
+      editingTeacherId
+        ? "Teacher record updated."
+        : "Teacher record added."
+    );
+    setTeachersClassesError("");
+    closeTeacherModal();
+  }
+
+  function openClassModal(classRecord = null) {
+    if (classRecord) {
+      setEditingClassId(classRecord.id);
+      setClassForm({
+        grade: classRecord.grade,
+        section: classRecord.section,
+        schoolYear: classRecord.schoolYear,
+        subject: classRecord.subject,
+        adviserId: classRecord.adviserId,
+      });
+    } else {
+      setEditingClassId(null);
+      setClassForm(emptyClassForm);
+    }
+    setShowClassModal(true);
+  }
+
+  function closeClassModal() {
+    setShowClassModal(false);
+    setEditingClassId(null);
+    setClassForm(emptyClassForm);
+  }
+
+  function handleClassSubmit(event) {
+    event.preventDefault();
+
+    const duplicateClass = classes.some(
+      (classRecord) =>
+        classRecord.grade === classForm.grade &&
+        classRecord.section.trim().toLowerCase() ===
+          classForm.section.trim().toLowerCase() &&
+        classRecord.schoolYear === classForm.schoolYear &&
+        classRecord.id !== editingClassId
+    );
+
+    if (duplicateClass) {
+      setTeachersClassesError(
+        "This grade, section, and school year already exists."
+      );
+      return;
+    }
+
+    const record = {
+      ...classForm,
+      id: editingClassId || crypto.randomUUID(),
+    };
+
+    setClasses((previous) =>
+      editingClassId
+        ? previous.map((classRecord) =>
+            classRecord.id === editingClassId
+              ? record
+              : classRecord
+          )
+        : [...previous, record]
+    );
+    setSuccessMessage(
+      editingClassId
+        ? "Class record updated."
+        : "Class record added."
+    );
+    setTeachersClassesError("");
+    closeClassModal();
+  }
+
+  function getTeacherName(teacherId) {
+    const teacher = teachers.find(
+      (item) => item.id === teacherId
+    );
+
+    if (!teacher) return "No adviser assigned";
+
+    return `${teacher.firstName} ${teacher.middleName ? `${teacher.middleName} ` : ""}${teacher.lastName}`;
+  }
+
+  function renderTeachersClassesPage() {
+    const activeTeachers = teachers.filter(
+      (teacher) => teacher.status === "Active"
+    );
+
+    return (
+      <div className="teachers-classes-page">
+        <div className="module-header">
+          <div>
+            <h2>Teachers & Classes</h2>
+            <p>
+              Manage faculty records and organize school classes.
+            </p>
+          </div>
+
+          <button
+            className="primary-button"
+            onClick={() =>
+              teachersClassesTab === "Teachers"
+                ? openTeacherModal()
+                : openClassModal()
+            }
+          >
+            + Add {teachersClassesTab === "Teachers" ? "Teacher" : "Class"}
+          </button>
+        </div>
+
+        <div className="module-summary">
+          <div>
+            <span>Total Teachers</span>
+            <strong>{teachers.length}</strong>
+          </div>
+          <div>
+            <span>Active Teachers</span>
+            <strong>{activeTeachers.length}</strong>
+          </div>
+          <div>
+            <span>Total Classes</span>
+            <strong>{classes.length}</strong>
+          </div>
+        </div>
+
+        <div className="module-tabs">
+          <button
+            className={
+              teachersClassesTab === "Teachers" ? "active" : ""
+            }
+            onClick={() => setTeachersClassesTab("Teachers")}
+          >
+            Teachers
+          </button>
+          <button
+            className={
+              teachersClassesTab === "Classes" ? "active" : ""
+            }
+            onClick={() => setTeachersClassesTab("Classes")}
+          >
+            Classes
+          </button>
+        </div>
+
+        {teachersClassesTab === "Teachers" ? (
+          <div className="table-panel">
+            <div className="module-table-title">
+              <h3>Faculty Records</h3>
+              <p>Teacher profiles and assigned subjects.</p>
+            </div>
+            <div className="table-responsive">
+              <table className="students-table">
+                <thead>
+                  <tr>
+                    <th>Teacher</th>
+                    <th>Employee ID</th>
+                    <th>Email</th>
+                    <th>Subject</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {teachers.map((teacher) => (
+                    <tr key={teacher.id}>
+                      <td>
+                        <strong>
+                          {teacher.lastName}, {teacher.firstName}
+                          {teacher.middleName
+                            ? ` ${teacher.middleName}`
+                            : ""}
+                        </strong>
+                      </td>
+                      <td>{teacher.employeeId}</td>
+                      <td>{teacher.email || "—"}</td>
+                      <td>{teacher.subject || "—"}</td>
+                      <td>
+                        <span
+                          className={`status-badge ${
+                            teacher.status === "Active"
+                              ? "enrolled"
+                              : "archived"
+                          }`}
+                        >
+                          {teacher.status}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="action-buttons">
+                          <button
+                            className="edit-button"
+                            onClick={() =>
+                              openTeacherModal(teacher)
+                            }
+                          >
+                            Edit
+                          </button>
+                          <button
+                            className="archive-button"
+                            onClick={() =>
+                              setTeachers((previous) =>
+                                previous.map((item) =>
+                                  item.id === teacher.id
+                                    ? {
+                                        ...item,
+                                        status:
+                                          item.status === "Active"
+                                            ? "Inactive"
+                                            : "Active",
+                                      }
+                                    : item
+                                )
+                              )
+                            }
+                          >
+                            {teacher.status === "Active"
+                              ? "Deactivate"
+                              : "Activate"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {teachers.length === 0 && (
+                    <tr>
+                      <td colSpan="6" className="empty-state">
+                        No teacher records yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          <div className="table-panel">
+            <div className="module-table-title">
+              <h3>Class Records</h3>
+              <p>Sections, advisers, subjects, and school year.</p>
+            </div>
+            <div className="table-responsive">
+              <table className="students-table">
+                <thead>
+                  <tr>
+                    <th>Grade</th>
+                    <th>Section</th>
+                    <th>Subject</th>
+                    <th>Adviser</th>
+                    <th>School Year</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {classes.map((classRecord) => (
+                    <tr key={classRecord.id}>
+                      <td>{classRecord.grade}</td>
+                      <td>{classRecord.section}</td>
+                      <td>{classRecord.subject || "—"}</td>
+                      <td>
+                        {getTeacherName(classRecord.adviserId)}
+                      </td>
+                      <td>{classRecord.schoolYear}</td>
+                      <td>
+                        <button
+                          className="edit-button"
+                          onClick={() =>
+                            openClassModal(classRecord)
+                          }
+                        >
+                          Edit
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {classes.length === 0 && (
+                    <tr>
+                      <td colSpan="6" className="empty-state">
+                        No class records yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {showTeacherModal && (
+          <div
+            className="modal-overlay"
+            onClick={closeTeacherModal}
+          >
+            <div
+              className="student-modal"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="modal-header">
+                <div>
+                  <h2>
+                    {editingTeacherId
+                      ? "Edit Teacher"
+                      : "Add Teacher"}
+                  </h2>
+                  <p>Enter the teacher's information.</p>
+                </div>
+                <button
+                  className="close-button"
+                  onClick={closeTeacherModal}
+                >
+                  ×
+                </button>
+              </div>
+
+              <form onSubmit={handleTeacherSubmit}>
+                <div className="form-grid">
+                  <div className="form-group">
+                    <label>Employee ID *</label>
+                    <input
+                      value={teacherForm.employeeId}
+                      onChange={(event) =>
+                        setTeacherForm({
+                          ...teacherForm,
+                          employeeId: event.target.value,
+                        })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Status *</label>
+                    <select
+                      value={teacherForm.status}
+                      onChange={(event) =>
+                        setTeacherForm({
+                          ...teacherForm,
+                          status: event.target.value,
+                        })
+                      }
+                    >
+                      <option>Active</option>
+                      <option>Inactive</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>First Name *</label>
+                    <input
+                      value={teacherForm.firstName}
+                      onChange={(event) =>
+                        setTeacherForm({
+                          ...teacherForm,
+                          firstName: event.target.value,
+                        })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Middle Name</label>
+                    <input
+                      value={teacherForm.middleName}
+                      onChange={(event) =>
+                        setTeacherForm({
+                          ...teacherForm,
+                          middleName: event.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Last Name *</label>
+                    <input
+                      value={teacherForm.lastName}
+                      onChange={(event) =>
+                        setTeacherForm({
+                          ...teacherForm,
+                          lastName: event.target.value,
+                        })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Email</label>
+                    <input
+                      type="email"
+                      value={teacherForm.email}
+                      onChange={(event) =>
+                        setTeacherForm({
+                          ...teacherForm,
+                          email: event.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Subject</label>
+                    <input
+                      value={teacherForm.subject}
+                      onChange={(event) =>
+                        setTeacherForm({
+                          ...teacherForm,
+                          subject: event.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={closeTeacherModal}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="primary-button">
+                    Save Teacher
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {showClassModal && (
+          <div
+            className="modal-overlay"
+            onClick={closeClassModal}
+          >
+            <div
+              className="student-modal"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="modal-header">
+                <div>
+                  <h2>
+                    {editingClassId ? "Edit Class" : "Add Class"}
+                  </h2>
+                  <p>Set the grade, section, and adviser.</p>
+                </div>
+                <button
+                  className="close-button"
+                  onClick={closeClassModal}
+                >
+                  ×
+                </button>
+              </div>
+
+              <form onSubmit={handleClassSubmit}>
+                <div className="form-grid">
+                  <div className="form-group">
+                    <label>Grade *</label>
+                    <input
+                      value={classForm.grade}
+                      onChange={(event) =>
+                        setClassForm({
+                          ...classForm,
+                          grade: event.target.value,
+                        })
+                      }
+                      placeholder="e.g. Grade 7"
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Section *</label>
+                    <input
+                      value={classForm.section}
+                      onChange={(event) =>
+                        setClassForm({
+                          ...classForm,
+                          section: event.target.value,
+                        })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>School Year *</label>
+                    <input
+                      value={classForm.schoolYear}
+                      onChange={(event) =>
+                        setClassForm({
+                          ...classForm,
+                          schoolYear: event.target.value,
+                        })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Subject</label>
+                    <input
+                      value={classForm.subject}
+                      onChange={(event) =>
+                        setClassForm({
+                          ...classForm,
+                          subject: event.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Adviser</label>
+                    <select
+                      value={classForm.adviserId}
+                      onChange={(event) =>
+                        setClassForm({
+                          ...classForm,
+                          adviserId: event.target.value,
+                        })
+                      }
+                    >
+                      <option value="">No adviser assigned</option>
+                      {teachers
+                        .filter(
+                          (teacher) =>
+                            teacher.status === "Active"
+                        )
+                        .map((teacher) => (
+                          <option
+                            key={teacher.id}
+                            value={teacher.id}
+                          >
+                            {teacher.firstName}{" "}
+                            {teacher.middleName
+                              ? `${teacher.middleName} `
+                              : ""}
+                            {teacher.lastName}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={closeClassModal}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="primary-button">
+                    Save Class
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
 
 
 function renderImportModal() {
@@ -1522,11 +2335,19 @@ console.log("PROJECT E-ATTEND: APP COMPONENT LOADED");
     </div>
   )}
 
+  {teachersClassesError && (
+    <div className="form-error storage-error">
+      {teachersClassesError}
+    </div>
+  )}
+
 
 {activePage === "Dashboard" ? (
   renderDashboard()
 ) : activePage === "Students" ? (
   renderStudentsPage()
+) : activePage === "Teachers & Classes" ? (
+  renderTeachersClassesPage()
 ) : (
   <div className="panel coming-soon">
     <h3>{activePage}</h3>

@@ -1176,6 +1176,96 @@ select:focus-visible {
   font-size: 12px;
 }
 
+.module-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.module-header h2 {
+  margin: 0 0 7px;
+  font-size: 21px;
+}
+
+.module-header p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.module-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.module-summary > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 17px 19px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.module-summary span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.module-summary strong {
+  color: var(--maroon);
+  font-size: 23px;
+}
+
+.module-tabs {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 14px;
+  padding: 5px;
+  width: fit-content;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #eef1f5;
+}
+
+.module-tabs button {
+  padding: 9px 17px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.module-tabs button.active {
+  background: #ffffff;
+  color: var(--maroon);
+  box-shadow: var(--shadow-sm);
+}
+
+.module-table-title {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.module-table-title h3 {
+  margin: 0 0 5px;
+  font-size: 15px;
+}
+
+.module-table-title p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 /* FOOTER */
 
 .app-footer {
@@ -1350,6 +1440,27 @@ select:focus-visible {
 
   .profile-info {
     display: none;
+  }
+
+  .module-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .module-header .primary-button {
+    width: 100%;
+  }
+
+  .module-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .module-tabs {
+    width: 100%;
+  }
+
+  .module-tabs button {
+    flex: 1;
   }
 
   .form-grid {
