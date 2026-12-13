@@ -1404,6 +1404,51 @@ select:focus-visible {
   object-fit: contain;
 }
 
+.parent-main-content {
+  width: 100%;
+  min-height: 100vh;
+}
+
+.parent-notification-list {
+  display: grid;
+  gap: 12px;
+}
+
+.parent-notification-card {
+  display: block;
+  width: 100%;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #ffffff;
+  text-align: left;
+  color: var(--text);
+}
+
+.parent-notification-card.unread {
+  border-left: 4px solid var(--maroon);
+  background: #fffafb;
+}
+
+.parent-notification-card > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 8px;
+}
+
+.parent-notification-card span,
+.parent-notification-card small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.parent-notification-card p {
+  margin: 0 0 8px;
+  color: #475569;
+  font-size: 12px;
+}
+
 .attendance-report-table th,
 .attendance-report-table td {
   white-space: nowrap;

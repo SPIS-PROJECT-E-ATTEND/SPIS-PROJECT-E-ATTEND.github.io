@@ -117,6 +117,7 @@ const emptyForm = {
   schoolYear: "2026-2027",
   status: "Enrolled",
   photo: "",
+  parentUserId: "",
 };
 
 const emptyTeacherForm = {
@@ -474,6 +475,7 @@ function toSupabaseStudent(student, userId) {
     school_year: student.schoolYear,
     status: student.status,
     photo: student.photo,
+    parent_user_id: student.parentUserId || null,
   };
 }
 
@@ -489,6 +491,7 @@ function fromSupabaseStudent(student) {
     schoolYear: student.school_year,
     status: student.status,
     photo: student.photo || "",
+    parentUserId: student.parent_user_id || "",
   };
 }
 
@@ -714,6 +717,39 @@ async function loadAttendanceFromSupabase() {
   return (data || []).map(fromSupabaseAttendance);
 }
 
+function fromSupabaseNotification(record) {
+  return {
+    id: record.id,
+    studentLrn: record.student_lrn,
+    attendanceDate: record.attendance_date,
+    title: record.title,
+    message: record.message,
+    status: record.status,
+    readAt: record.read_at,
+    createdAt: record.created_at,
+  };
+}
+
+async function loadNotificationsFromSupabase() {
+  const { data, error } = await supabase
+    .from("notifications")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+
+  return (data || []).map(fromSupabaseNotification);
+}
+
+async function markNotificationRead(notificationId) {
+  const { error } = await supabase
+    .from("notifications")
+    .update({ read_at: new Date().toISOString() })
+    .eq("id", notificationId);
+
+  if (error) throw error;
+}
+
 async function recordQrAttendance(
   studentLrn,
   userId,
@@ -810,6 +846,12 @@ const [loginLoading, setLoginLoading] = useState(false);
     useState("2026-2027");
   const [attendanceClassId, setAttendanceClassId] =
     useState("");
+  const [isParentAccount, setIsParentAccount] =
+    useState(false);
+  const [parentNotifications, setParentNotifications] =
+    useState([]);
+  const [parentNotificationsLoaded, setParentNotificationsLoaded] =
+    useState(false);
   const [qrCodeData, setQrCodeData] = useState({});
   const [qrSearchTerm, setQrSearchTerm] = useState("");
   const [qrScannerActive, setQrScannerActive] =
@@ -1130,6 +1172,59 @@ const [excelFileName, setExcelFileName] = useState("");
       }
     };
   }, [activePage]);
+
+  useEffect(() => {
+    if (!session) {
+      setIsParentAccount(false);
+      setParentNotifications([]);
+      setParentNotificationsLoaded(false);
+      return;
+    }
+
+    let mounted = true;
+
+    async function loadParentView() {
+      try {
+        const { data, error } = await supabase
+          .from("students")
+          .select("id")
+          .eq("parent_user_id", session.user.id)
+          .limit(1);
+
+        if (error) throw error;
+
+        const parentMode = (data || []).length > 0;
+
+        if (mounted) {
+          setIsParentAccount(parentMode);
+          setParentNotificationsLoaded(false);
+        }
+
+        if (parentMode) {
+          const notifications =
+            await loadNotificationsFromSupabase();
+          if (mounted) {
+            setParentNotifications(notifications);
+          }
+        }
+      } catch (error) {
+        console.error(
+          "Unable to load parent notification view:",
+          error
+        );
+      } finally {
+        if (mounted) {
+          setParentNotificationsLoaded(true);
+        }
+      }
+    }
+
+    loadParentView();
+
+    return () => {
+      mounted = false;
+    };
+  }, [session]);
 
   const teachersClassesLoaded =
     session?.user?.id === teachersClassesLoadedFor;
@@ -3449,6 +3544,85 @@ function renderImportModal() {
     );
   }
 
+  function renderParentNotificationsPage() {
+    async function openNotification(notification) {
+      if (notification.readAt) return;
+
+      try {
+        await markNotificationRead(notification.id);
+        setParentNotifications((previous) =>
+          previous.map((item) =>
+            item.id === notification.id
+              ? {
+                  ...item,
+                  readAt: new Date().toISOString(),
+                }
+              : item
+          )
+        );
+      } catch (error) {
+        console.error(
+          "Unable to mark notification as read:",
+          error
+        );
+      }
+    }
+
+    return (
+      <div className="parent-notifications-page">
+        <div className="module-header">
+          <div>
+            <h2>Attendance Notifications</h2>
+            <p>
+              QR attendance updates for your linked student.
+            </p>
+          </div>
+        </div>
+
+        {!parentNotificationsLoaded ? (
+          <p className="attendance-loading">
+            Loading notifications...
+          </p>
+        ) : parentNotifications.length === 0 ? (
+          <div className="panel coming-soon">
+            <h3>No attendance notifications</h3>
+            <p>
+              Notifications will appear here after your child scans
+              their QR code.
+            </p>
+          </div>
+        ) : (
+          <div className="parent-notification-list">
+            {parentNotifications.map((notification) => (
+              <button
+                key={notification.id}
+                type="button"
+                className={`parent-notification-card ${
+                  notification.readAt ? "read" : "unread"
+                }`}
+                onClick={() =>
+                  openNotification(notification)
+                }
+              >
+                <div>
+                  <strong>{notification.title}</strong>
+                  <span>
+                    {notification.attendanceDate} |{" "}
+                    {notification.status}
+                  </span>
+                </div>
+                <p>{notification.message}</p>
+                <small>
+                  LRN: {notification.studentLrn}
+                </small>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
 
   function renderAttendancePage() {
     return (
@@ -3927,6 +4101,37 @@ console.log("PROJECT E-ATTEND: APP COMPONENT LOADED");
       </div>
     );
   }
+
+  if (isParentAccount) {
+    return (
+      <div className="app-container parent-app-container">
+        <main className="main-content parent-main-content">
+          <header className="topbar">
+            <div className="topbar-right">
+              <div className="profile">
+                <div className="avatar">P</div>
+                <div className="profile-info">
+                  <strong>Parent Account</strong>
+                  <small>Attendance Notifications</small>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="logout-button"
+                onClick={handleLogout}
+              >
+                Log Out
+              </button>
+            </div>
+          </header>
+          <section className="page-content">
+            {renderParentNotificationsPage()}
+          </section>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="app-container">
       <aside className={`sidebar ${collapsed ? "collapsed" : ""}`}>
@@ -4206,6 +4411,20 @@ console.log("PROJECT E-ATTEND: APP COMPONENT LOADED");
                     <option>Enrolled</option>
                     <option>Archived</option>
                   </select>
+                </div>
+
+                <div className="form-group">
+                  <label>Parent Account ID</label>
+                  <input
+                    name="parentUserId"
+                    value={formData.parentUserId}
+                    onChange={handleInputChange}
+                    placeholder="Supabase parent account UUID"
+                  />
+                  <small>
+                    The parent account that should receive in-app
+                    attendance notifications.
+                  </small>
                 </div>
 
                 <div className="form-group">

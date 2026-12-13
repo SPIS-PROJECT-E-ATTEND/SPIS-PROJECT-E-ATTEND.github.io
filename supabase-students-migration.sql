@@ -13,6 +13,7 @@ ALTER TABLE public.students
   ADD COLUMN IF NOT EXISTS school_year text,
   ADD COLUMN IF NOT EXISTS status text,
   ADD COLUMN IF NOT EXISTS photo text,
+  ADD COLUMN IF NOT EXISTS parent_user_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 
 ALTER TABLE public.students
@@ -140,6 +141,8 @@ ALTER TABLE public.attendance
 ALTER TABLE public.attendance
   ALTER COLUMN id SET DEFAULT gen_random_uuid();
 
+NOTIFY pgrst, 'reload schema';
+
 CREATE UNIQUE INDEX IF NOT EXISTS attendance_user_class_student_date_key
   ON public.attendance (
     user_id,
@@ -147,6 +150,53 @@ CREATE UNIQUE INDEX IF NOT EXISTS attendance_user_class_student_date_key
     student_lrn,
     attendance_date
   );
+
+CREATE TABLE IF NOT EXISTS public.notifications (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  recipient_user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  student_lrn text NOT NULL,
+  attendance_date date NOT NULL,
+  title text NOT NULL,
+  message text NOT NULL,
+  status text NOT NULL,
+  read_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.notifications
+  ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS recipient_user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS student_lrn text,
+  ADD COLUMN IF NOT EXISTS attendance_date date,
+  ADD COLUMN IF NOT EXISTS title text,
+  ADD COLUMN IF NOT EXISTS message text,
+  ADD COLUMN IF NOT EXISTS status text,
+  ADD COLUMN IF NOT EXISTS read_at timestamptz,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can read their own notifications" ON public.notifications;
+CREATE POLICY "Users can read their own notifications"
+  ON public.notifications FOR SELECT TO authenticated
+  USING ((SELECT auth.uid()) = recipient_user_id);
+
+DROP POLICY IF EXISTS "Admins can insert notifications" ON public.notifications;
+CREATE POLICY "Admins can insert notifications"
+  ON public.notifications FOR INSERT TO authenticated
+  WITH CHECK ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Parents can update their notifications" ON public.notifications;
+CREATE POLICY "Parents can update their notifications"
+  ON public.notifications FOR UPDATE TO authenticated
+  USING ((SELECT auth.uid()) = recipient_user_id)
+  WITH CHECK ((SELECT auth.uid()) = recipient_user_id);
+
+DROP POLICY IF EXISTS "Parents can read linked students" ON public.students;
+CREATE POLICY "Parents can read linked students"
+  ON public.students FOR SELECT TO authenticated
+  USING ((SELECT auth.uid()) = parent_user_id);
 
 CREATE OR REPLACE FUNCTION public.record_qr_attendance(
   p_class_id uuid,
@@ -165,6 +215,29 @@ BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Authentication required';
   END IF;
+
+  INSERT INTO public.notifications (
+    user_id,
+    recipient_user_id,
+    student_lrn,
+    attendance_date,
+    title,
+    message,
+    status
+  )
+  SELECT
+    auth.uid(),
+    parent_user_id,
+    p_student_lrn,
+    p_attendance_date,
+    'Attendance Recorded',
+    'Your child was marked Present after a QR scan.',
+    p_status
+  FROM public.students
+  WHERE user_id = auth.uid()
+    AND lrn = p_student_lrn
+    AND parent_user_id IS NOT NULL
+  ON CONFLICT DO NOTHING;
 
   INSERT INTO public.attendance (
     user_id,
