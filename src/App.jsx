@@ -125,7 +125,8 @@ function createProfessionalWorksheet(
   sheetName,
   title,
   headers,
-  rows
+  rows,
+  metadata = ""
 ) {
   const worksheet = workbook.addWorksheet(sheetName, {
     views: [{ state: "frozen", ySplit: 4 }],
@@ -158,7 +159,23 @@ function createProfessionalWorksheet(
     color: { argb: "FF68758A" },
   };
 
-  worksheet.addRow([]);
+  if (metadata) {
+    worksheet.mergeCells(3, 1, 3, headers.length);
+    worksheet.getCell("A3").value = metadata;
+    worksheet.getCell("A3").font = {
+      bold: true,
+      size: 10,
+      color: { argb: "FF475569" },
+    };
+    worksheet.getCell("A3").alignment = {
+      vertical: "middle",
+      horizontal: "left",
+      wrapText: true,
+    };
+    worksheet.getRow(3).height = 24;
+  } else {
+    worksheet.addRow([]);
+  }
   worksheet.addRow(headers);
 
   const headerRow = worksheet.getRow(4);
@@ -1523,12 +1540,22 @@ async function exportStudentsToExcel() {
     row.summary["Not scanned"],
   ]);
   const workbook = new ExcelJS.Workbook();
+  const adviserName = getTeacherName(
+    selectedAttendanceClass.adviserId
+  );
+  const substituteName =
+    selectedAttendanceClass.substituteTeacherId
+      ? getTeacherName(
+          selectedAttendanceClass.substituteTeacherId
+        )
+      : "No substitute assigned";
   createProfessionalWorksheet(
     workbook,
     "Attendance",
     `PROJECT E-ATTEND - ${attendanceReportType.toUpperCase()} ATTENDANCE`,
     headers,
-    rows
+    rows,
+    `Grade: ${selectedAttendanceClass.grade} | Section: ${selectedAttendanceClass.section} | Adviser: ${adviserName} | Substitute Teacher: ${substituteName}`
   );
 
   const safeGrade = selectedAttendanceClass.grade.replace(
@@ -1831,8 +1858,7 @@ async function handleLogout() {
           </div>
 
           <div className="table-responsive">
-            {attendanceReportType === "Daily" ? (
-              <table className="students-table">
+            <table className="students-table">
               <thead>
                 <tr>
                   <th>LEARNER</th>
@@ -1931,77 +1957,7 @@ async function handleLogout() {
                   </tr>
                 )}
               </tbody>
-              </table>
-            ) : (
-              <table className="students-table attendance-report-table">
-                <thead>
-                  <tr>
-                    <th>Student</th>
-                    <th>LRN</th>
-                    {attendanceReportDates.map((date) => (
-                      <th key={date}>{date}</th>
-                    ))}
-                    <th>Present</th>
-                    <th>Absent</th>
-                    <th>Late</th>
-                    <th>Not Scanned</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {attendanceReportRows.map((row) => (
-                    <tr key={row.student.lrn}>
-                      <td>
-                        <strong>
-                          {row.student.lastName},{" "}
-                          {row.student.firstName}
-                          {row.student.middleName
-                            ? ` ${row.student.middleName}`
-                            : ""}
-                        </strong>
-                      </td>
-                      <td>{row.student.lrn}</td>
-                      {row.statuses.map((status, index) => (
-                        <td
-                          key={
-                            attendanceReportDates[index]
-                          }
-                        >
-                          <span
-                            className={`attendance-status-cell ${
-                              status === "Present"
-                                ? "present"
-                                : status === "Late"
-                                  ? "late"
-                                  : status === "Absent"
-                                    ? "absent"
-                                    : "not-scanned"
-                            }`}
-                          >
-                            {status}
-                          </span>
-                        </td>
-                      ))}
-                      <td>{row.summary.Present}</td>
-                      <td>{row.summary.Absent}</td>
-                      <td>{row.summary.Late}</td>
-                      <td>{row.summary["Not scanned"]}</td>
-                    </tr>
-                  ))}
-                  {attendanceReportRows.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan={
-                          attendanceReportDates.length + 6
-                        }
-                        className="empty-state"
-                      >
-                        No enrolled students found for this class.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            )}
+            </table>
           </div>
 
           <div className="table-footer">
@@ -3223,56 +3179,125 @@ function renderImportModal() {
               </div>
 
               <div className="table-responsive">
-                <table className="students-table">
-                  <thead>
-                    <tr>
-                      <th>Student</th>
-                      <th>LRN</th>
-                      <th>Status</th>
-                      <th>Remarks</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {attendanceRows.map((row) => (
-                      <tr key={row.student.lrn}>
-                        <td>
-                          <strong>
-                            {row.student.lastName},{" "}
-                            {row.student.firstName}
-                            {row.student.middleName
-                              ? ` ${row.student.middleName}`
-                              : ""}
-                          </strong>
-                        </td>
-                        <td>{row.student.lrn}</td>
-                        <td>
-                          <span
-                            className={`status-badge ${
-                              row.status === "Present"
-                                ? "enrolled"
-                                : row.status === "Late"
-                                  ? "pending"
-                                  : "archived"
-                            }`}
-                          >
-                            {row.status}
-                          </span>
-                        </td>
-                        <td>{row.remarks || "—"}</td>
-                      </tr>
-                    ))}
-                    {attendanceRows.length === 0 && (
+                {attendanceReportType === "Daily" ? (
+                  <table className="students-table">
+                    <thead>
                       <tr>
-                        <td
-                          colSpan="4"
-                          className="empty-state"
-                        >
-                          No enrolled students found for this class.
-                        </td>
+                        <th>Student</th>
+                        <th>LRN</th>
+                        <th>Status</th>
+                        <th>Remarks</th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {attendanceRows.map((row) => (
+                        <tr key={row.student.lrn}>
+                          <td>
+                            <strong>
+                              {row.student.lastName},{" "}
+                              {row.student.firstName}
+                              {row.student.middleName
+                                ? ` ${row.student.middleName}`
+                                : ""}
+                            </strong>
+                          </td>
+                          <td>{row.student.lrn}</td>
+                          <td>
+                            <span
+                              className={`status-badge ${
+                                row.status === "Present"
+                                  ? "enrolled"
+                                  : row.status === "Late"
+                                    ? "pending"
+                                    : "archived"
+                              }`}
+                            >
+                              {row.status}
+                            </span>
+                          </td>
+                          <td>{row.remarks || "—"}</td>
+                        </tr>
+                      ))}
+                      {attendanceRows.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan="4"
+                            className="empty-state"
+                          >
+                            No enrolled students found for this class.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                ) : (
+                  <table className="students-table attendance-report-table">
+                    <thead>
+                      <tr>
+                        <th>Student</th>
+                        <th>LRN</th>
+                        {attendanceReportDates.map((date) => (
+                          <th key={date}>{date}</th>
+                        ))}
+                        <th>Present</th>
+                        <th>Absent</th>
+                        <th>Late</th>
+                        <th>Not Scanned</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {attendanceReportRows.map((row) => (
+                        <tr key={row.student.lrn}>
+                          <td>
+                            <strong>
+                              {row.student.lastName},{" "}
+                              {row.student.firstName}
+                              {row.student.middleName
+                                ? ` ${row.student.middleName}`
+                                : ""}
+                            </strong>
+                          </td>
+                          <td>{row.student.lrn}</td>
+                          {row.statuses.map((status, index) => (
+                            <td
+                              key={attendanceReportDates[index]}
+                            >
+                              <span
+                                className={`attendance-status-cell ${
+                                  status === "Present"
+                                    ? "present"
+                                    : status === "Late"
+                                      ? "late"
+                                      : status === "Absent"
+                                        ? "absent"
+                                        : "not-scanned"
+                                }`}
+                              >
+                                {status}
+                              </span>
+                            </td>
+                          ))}
+                          <td>{row.summary.Present}</td>
+                          <td>{row.summary.Absent}</td>
+                          <td>{row.summary.Late}</td>
+                          <td>{row.summary["Not scanned"]}</td>
+                        </tr>
+                      ))}
+                      {attendanceReportRows.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={
+                              attendanceReportDates.length + 6
+                            }
+                            className="empty-state"
+                          >
+                            No enrolled students found for this class.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                )}
               </div>
             </div>
           </>
