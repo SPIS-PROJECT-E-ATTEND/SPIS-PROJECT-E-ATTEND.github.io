@@ -14,6 +14,7 @@ dist-ssr
 .agents/
 .mcp.json
 .netlify/
+src/.env
 
 # Editor directories and files
 .vscode/*
