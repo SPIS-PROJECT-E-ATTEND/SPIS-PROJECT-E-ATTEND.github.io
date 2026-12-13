@@ -100,6 +100,7 @@ ALTER TABLE public.classes
   ADD COLUMN IF NOT EXISTS grade text,
   ADD COLUMN IF NOT EXISTS grade_level text,
   ADD COLUMN IF NOT EXISTS section text,
+  ADD COLUMN IF NOT EXISTS section_name text,
   ADD COLUMN IF NOT EXISTS school_year text,
   ADD COLUMN IF NOT EXISTS adviser_id uuid REFERENCES public.teachers(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS substitute_teacher_id uuid REFERENCES public.teachers(id) ON DELETE SET NULL,

@@ -451,11 +451,16 @@ async function saveStudentsToSupabase(students, userId) {
     toSupabaseStudent(student, userId)
   );
 
-  const { error } = await supabase
-    .from("students")
-    .upsert(records, { onConflict: "user_id,lrn" });
+  const batchSize = 5;
 
-  if (error) throw error;
+  for (let index = 0; index < records.length; index += batchSize) {
+    const batch = records.slice(index, index + batchSize);
+    const { error } = await supabase
+      .from("students")
+      .upsert(batch, { onConflict: "user_id,lrn" });
+
+    if (error) throw error;
+  }
 }
 
 function toSupabaseTeacher(teacher, userId) {
@@ -499,6 +504,7 @@ function toSupabaseClass(classRecord, userId) {
     grade: classRecord.grade,
     grade_level: classRecord.grade,
     section: classRecord.section,
+    section_name: classRecord.section,
     school_year: classRecord.schoolYear,
     adviser_id: classRecord.adviserId || null,
     substitute_teacher_id:
@@ -510,7 +516,8 @@ function fromSupabaseClass(classRecord) {
   return {
     id: classRecord.id,
     grade: classRecord.grade ?? classRecord.grade_level,
-    section: classRecord.section,
+    section:
+      classRecord.section ?? classRecord.section_name,
     schoolYear: classRecord.school_year,
     adviserId: classRecord.adviser_id || "",
     substituteTeacherId:
