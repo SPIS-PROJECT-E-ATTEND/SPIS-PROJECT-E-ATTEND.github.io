@@ -51,6 +51,29 @@ function getLocalDateString() {
   return localTime.toISOString().slice(0, 10);
 }
 
+function getWeekStartDate(dateString) {
+  const date = new Date(`${dateString}T00:00:00`);
+  const day = (date.getDay() + 6) % 7;
+  date.setDate(date.getDate() - day);
+  return date.toISOString().slice(0, 10);
+}
+
+function getDateRange(startDate, numberOfDays) {
+  const start = new Date(`${startDate}T00:00:00`);
+
+  return Array.from({ length: numberOfDays }, (_, index) => {
+    const date = new Date(start);
+    date.setDate(date.getDate() + index);
+    return date.toISOString().slice(0, 10);
+  });
+}
+
+function getMonthDateRange(monthValue) {
+  const [year, month] = monthValue.split("-").map(Number);
+  const numberOfDays = new Date(year, month, 0).getDate();
+  return getDateRange(`${monthValue}-01`, numberOfDays);
+}
+
 const emptyForm = {
   lrn: "",
   firstName: "",
@@ -671,6 +694,14 @@ const [loginLoading, setLoginLoading] = useState(false);
   const [attendanceError, setAttendanceError] = useState("");
   const [attendanceDate, setAttendanceDate] =
     useState(getLocalDateString);
+  const [attendanceReportType, setAttendanceReportType] =
+    useState("Daily");
+  const [attendanceWeekStart, setAttendanceWeekStart] =
+    useState(() =>
+      getWeekStartDate(getLocalDateString())
+    );
+  const [attendanceMonth, setAttendanceMonth] =
+    useState(() => getLocalDateString().slice(0, 7));
   const [attendanceSchoolYear, setAttendanceSchoolYear] =
     useState("2026-2027");
   const [attendanceClassId, setAttendanceClassId] =
@@ -1399,6 +1430,60 @@ async function exportStudentsToExcel() {
       remarks: record?.remarks || "",
     };
   });
+  const attendanceReportDates =
+    attendanceReportType === "Weekly"
+      ? getDateRange(attendanceWeekStart, 7)
+      : attendanceReportType === "Monthly"
+        ? getMonthDateRange(attendanceMonth)
+        : [attendanceDate];
+  const attendanceReportRows = attendanceStudents.map(
+    (student) => {
+      const statuses = attendanceReportDates.map((date) => {
+        const record = attendanceRecords.find(
+          (item) =>
+            item.classId === selectedAttendanceClass?.id &&
+            item.studentLrn === student.lrn &&
+            item.attendanceDate === date
+        );
+        return record?.status || "Not scanned";
+      });
+      const summary = statuses.reduce(
+        (counts, status) => {
+          counts[status] = (counts[status] || 0) + 1;
+          return counts;
+        },
+        {
+          Present: 0,
+          Absent: 0,
+          Late: 0,
+          "Not scanned": 0,
+        }
+      );
+
+      return {
+        student,
+        statuses,
+        summary,
+      };
+    }
+  );
+  const attendancePeriodSummary =
+    attendanceReportRows.reduce(
+      (summary, row) => {
+        Object.entries(row.summary).forEach(
+          ([status, count]) => {
+            summary[status] = (summary[status] || 0) + count;
+          }
+        );
+        return summary;
+      },
+      {
+        Present: 0,
+        Absent: 0,
+        Late: 0,
+        "Not scanned": 0,
+      }
+    );
   const attendanceSummary = attendanceRows.reduce(
     (summary, row) => {
       summary[row.status] = (summary[row.status] || 0) + 1;
@@ -1406,6 +1491,60 @@ async function exportStudentsToExcel() {
     },
     { Present: 0, Absent: 0, Late: 0, "Not scanned": 0 }
   );
+
+  async function exportAttendanceReport() {
+  if (!selectedAttendanceClass) return;
+
+  const periodLabel =
+    attendanceReportType === "Weekly"
+      ? attendanceWeekStart
+      : attendanceReportType === "Monthly"
+        ? attendanceMonth
+        : attendanceDate;
+  const dateHeaders = attendanceReportDates.map(
+    (date) => date
+  );
+  const headers = [
+    "Student",
+    "LRN",
+    ...dateHeaders,
+    "Present",
+    "Absent",
+    "Late",
+    "Not Scanned",
+  ];
+  const rows = attendanceReportRows.map((row) => [
+    `${row.student.lastName}, ${row.student.firstName}${row.student.middleName ? ` ${row.student.middleName}` : ""}`,
+    row.student.lrn,
+    ...row.statuses,
+    row.summary.Present,
+    row.summary.Absent,
+    row.summary.Late,
+    row.summary["Not scanned"],
+  ]);
+  const workbook = new ExcelJS.Workbook();
+  createProfessionalWorksheet(
+    workbook,
+    "Attendance",
+    `PROJECT E-ATTEND - ${attendanceReportType.toUpperCase()} ATTENDANCE`,
+    headers,
+    rows
+  );
+
+  const safeGrade = selectedAttendanceClass.grade.replace(
+    /[^a-z0-9]+/gi,
+    "-"
+  );
+  const safeSection = selectedAttendanceClass.section.replace(
+    /[^a-z0-9]+/gi,
+    "-"
+  );
+
+  await downloadProfessionalWorkbook(
+    workbook,
+    `PROJECT_E-ATTEND_${attendanceReportType}_${safeGrade}_${safeSection}_${periodLabel}.xlsx`
+  );
+  }
 
   function openAddModal() {
     setEditingId(null);
@@ -1692,7 +1831,8 @@ async function handleLogout() {
           </div>
 
           <div className="table-responsive">
-            <table className="students-table">
+            {attendanceReportType === "Daily" ? (
+              <table className="students-table">
               <thead>
                 <tr>
                   <th>LEARNER</th>
@@ -1791,7 +1931,77 @@ async function handleLogout() {
                   </tr>
                 )}
               </tbody>
-            </table>
+              </table>
+            ) : (
+              <table className="students-table attendance-report-table">
+                <thead>
+                  <tr>
+                    <th>Student</th>
+                    <th>LRN</th>
+                    {attendanceReportDates.map((date) => (
+                      <th key={date}>{date}</th>
+                    ))}
+                    <th>Present</th>
+                    <th>Absent</th>
+                    <th>Late</th>
+                    <th>Not Scanned</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {attendanceReportRows.map((row) => (
+                    <tr key={row.student.lrn}>
+                      <td>
+                        <strong>
+                          {row.student.lastName},{" "}
+                          {row.student.firstName}
+                          {row.student.middleName
+                            ? ` ${row.student.middleName}`
+                            : ""}
+                        </strong>
+                      </td>
+                      <td>{row.student.lrn}</td>
+                      {row.statuses.map((status, index) => (
+                        <td
+                          key={
+                            attendanceReportDates[index]
+                          }
+                        >
+                          <span
+                            className={`attendance-status-cell ${
+                              status === "Present"
+                                ? "present"
+                                : status === "Late"
+                                  ? "late"
+                                  : status === "Absent"
+                                    ? "absent"
+                                    : "not-scanned"
+                            }`}
+                          >
+                            {status}
+                          </span>
+                        </td>
+                      ))}
+                      <td>{row.summary.Present}</td>
+                      <td>{row.summary.Absent}</td>
+                      <td>{row.summary.Late}</td>
+                      <td>{row.summary["Not scanned"]}</td>
+                    </tr>
+                  ))}
+                  {attendanceReportRows.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={
+                          attendanceReportDates.length + 6
+                        }
+                        className="empty-state"
+                      >
+                        No enrolled students found for this class.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            )}
           </div>
 
           <div className="table-footer">
@@ -2816,11 +3026,29 @@ function renderImportModal() {
       <div className="attendance-page">
         <div className="module-header">
           <div>
-            <h2>Daily Attendance</h2>
+            <h2>Attendance Records</h2>
             <p>
-              Record and review student attendance by class and date.
+              Review daily, weekly, and monthly student attendance.
             </p>
           </div>
+        </div>
+
+        <div className="module-tabs attendance-report-tabs">
+          {["Daily", "Weekly", "Monthly"].map((reportType) => (
+            <button
+              key={reportType}
+              className={
+                attendanceReportType === reportType
+                  ? "active"
+                  : ""
+              }
+              onClick={() =>
+                setAttendanceReportType(reportType)
+              }
+            >
+              {reportType}
+            </button>
+          ))}
         </div>
 
         <div className="attendance-controls">
@@ -2864,16 +3092,46 @@ function renderImportModal() {
             </select>
           </div>
 
-          <div className="form-group">
-            <label>Date</label>
-            <input
-              type="date"
-              value={attendanceDate}
-              onChange={(event) =>
-                setAttendanceDate(event.target.value)
-              }
-            />
-          </div>
+          {attendanceReportType === "Daily" && (
+            <div className="form-group">
+              <label>Date</label>
+              <input
+                type="date"
+                value={attendanceDate}
+                onChange={(event) =>
+                  setAttendanceDate(event.target.value)
+                }
+              />
+            </div>
+          )}
+
+          {attendanceReportType === "Weekly" && (
+            <div className="form-group">
+              <label>Week Starting</label>
+              <input
+                type="date"
+                value={attendanceWeekStart}
+                onChange={(event) =>
+                  setAttendanceWeekStart(
+                    getWeekStartDate(event.target.value)
+                  )
+                }
+              />
+            </div>
+          )}
+
+          {attendanceReportType === "Monthly" && (
+            <div className="form-group">
+              <label>Month</label>
+              <input
+                type="month"
+                value={attendanceMonth}
+                onChange={(event) =>
+                  setAttendanceMonth(event.target.value)
+                }
+              />
+            </div>
+          )}
         </div>
 
         {!attendanceLoaded && (
@@ -2897,19 +3155,25 @@ function renderImportModal() {
               </div>
               <div>
                 <span>Present</span>
-                <strong>{attendanceSummary.Present}</strong>
+                <strong>
+                  {attendancePeriodSummary.Present}
+                </strong>
               </div>
               <div>
                 <span>Absent</span>
-                <strong>{attendanceSummary.Absent}</strong>
+                <strong>
+                  {attendancePeriodSummary.Absent}
+                </strong>
               </div>
               <div>
                 <span>Late</span>
-                <strong>{attendanceSummary.Late}</strong>
+                <strong>{attendancePeriodSummary.Late}</strong>
               </div>
               <div>
                 <span>Not Scanned</span>
-                <strong>{attendanceSummary["Not scanned"]}</strong>
+                <strong>
+                  {attendancePeriodSummary["Not scanned"]}
+                </strong>
               </div>
             </div>
 
@@ -2936,9 +3200,26 @@ function renderImportModal() {
                   )}
                   <p>
                     {selectedAttendanceClass.schoolYear} |{" "}
-                    {attendanceDate}
+                    {attendanceReportType === "Daily"
+                      ? attendanceDate
+                      : attendanceReportType === "Weekly"
+                        ? `${attendanceWeekStart} to ${
+                            attendanceReportDates[6]
+                          }`
+                        : attendanceMonth}
                   </p>
                 </div>
+                {attendanceReportType !== "Daily" && (
+                  <button
+                    className="primary-button"
+                    onClick={exportAttendanceReport}
+                    disabled={
+                      attendanceReportRows.length === 0
+                    }
+                  >
+                    ↓ Download Excel
+                  </button>
+                )}
               </div>
 
               <div className="table-responsive">

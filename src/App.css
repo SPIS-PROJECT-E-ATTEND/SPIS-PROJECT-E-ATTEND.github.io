@@ -1344,6 +1344,45 @@ select:focus-visible {
   min-width: 180px;
 }
 
+.attendance-report-tabs {
+  margin-bottom: 14px;
+}
+
+.attendance-report-table th,
+.attendance-report-table td {
+  white-space: nowrap;
+}
+
+.attendance-status-cell {
+  display: inline-flex;
+  min-width: 74px;
+  justify-content: center;
+  padding: 5px 8px;
+  border-radius: 20px;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.attendance-status-cell.present {
+  background: #e6f5ec;
+  color: #258653;
+}
+
+.attendance-status-cell.late {
+  background: #fff1d6;
+  color: #9a6700;
+}
+
+.attendance-status-cell.absent {
+  background: #fde8e8;
+  color: #b42318;
+}
+
+.attendance-status-cell.not-scanned {
+  background: #f1f2f4;
+  color: #64748b;
+}
+
 .attendance-loading {
   margin: 0 0 15px;
   color: var(--maroon);
