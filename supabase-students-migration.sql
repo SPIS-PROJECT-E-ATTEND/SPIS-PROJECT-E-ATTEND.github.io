@@ -109,6 +109,24 @@ ALTER TABLE public.classes
 CREATE UNIQUE INDEX IF NOT EXISTS classes_user_grade_section_year_key
   ON public.classes (user_id, grade, section, school_year);
 
+-- Older class schemas used a required school_year_id column. The app stores
+-- the school year as text in school_year, so make the legacy column optional.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'classes'
+      AND column_name = 'school_year_id'
+  ) THEN
+    EXECUTE 'ALTER TABLE public.classes ALTER COLUMN school_year_id DROP NOT NULL';
+  END IF;
+END
+$$;
+
+NOTIFY pgrst, 'reload schema';
+
 ALTER TABLE public.teachers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.classes ENABLE ROW LEVEL SECURITY;
 
