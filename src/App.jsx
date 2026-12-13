@@ -692,7 +692,7 @@ const [excelFileName, setExcelFileName] = useState("");
           error
         );
         setTeachersClassesError(
-          "Unable to save Advisers & Classes. Check the Supabase tables and permissions."
+          `Unable to save Advisers & Classes: ${error.message || "Unknown database error"}`
         );
       }
     }
