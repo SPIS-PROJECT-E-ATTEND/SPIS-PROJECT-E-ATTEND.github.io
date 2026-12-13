@@ -1267,6 +1267,23 @@ function renderImportModal() {
   function renderDashboard() {
     return (
       <>
+        <div className="dashboard-welcome">
+          <div>
+            <span className="dashboard-eyebrow">PROJECT E-ATTEND</span>
+            <h2>Good day, Administrator!</h2>
+            <p>
+              Manage learner information, monitor attendance, and access
+              important school records through one organized platform.
+            </p>
+          </div>
+          <button
+            className="primary-button"
+            onClick={() => setActivePage("Students")}
+          >
+            Manage Students
+          </button>
+        </div>
+
         <div className="stats-grid">
           <div className="stat-card">
             <div className="stat-top">
@@ -1306,30 +1323,6 @@ function renderImportModal() {
         </div>
 
         <div className="content-grid">
-          <div className="panel">
-            <h3>Welcome to PROJECT E-ATTEND</h3>
-            <p className="panel-subtitle">
-              Your school's centralized student and attendance management
-              system.
-            </p>
-
-            <div className="welcome-card">
-              <h2>Good day, Administrator!</h2>
-              <p>
-                Manage learner information, monitor attendance, and
-                access important school records through one organized
-                platform.
-              </p>
-
-              <button
-                className="primary-button"
-                onClick={() => setActivePage("Students")}
-              >
-                Manage Students
-              </button>
-            </div>
-          </div>
-
           <div className="panel">
             <h3>Quick Actions</h3>
             <p className="panel-subtitle">

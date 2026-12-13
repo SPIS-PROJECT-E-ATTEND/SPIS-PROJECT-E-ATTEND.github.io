@@ -486,6 +486,43 @@ select:focus-visible {
   margin-bottom: 22px;
 }
 
+.dashboard-welcome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  margin-bottom: 22px;
+  padding: 24px 26px;
+  border: 1px solid #ead9de;
+  border-radius: 14px;
+  background:
+    linear-gradient(115deg, rgba(123, 30, 52, 0.08), transparent 54%),
+    #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.dashboard-welcome h2 {
+  margin: 5px 0 8px;
+  color: var(--maroon);
+  font-size: 22px;
+  letter-spacing: -0.4px;
+}
+
+.dashboard-welcome p {
+  max-width: 720px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.dashboard-eyebrow {
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+}
+
 .stat-card {
   background: white;
   border: 1px solid var(--border);
@@ -551,7 +588,7 @@ select:focus-visible {
 
 .content-grid {
   display: grid;
-  grid-template-columns: 1.4fr 1fr;
+  grid-template-columns: 1fr;
   gap: 19px;
 }
 
@@ -1168,6 +1205,21 @@ select:focus-visible {
 /* MOBILE */
 
 @media (max-width: 700px) {
+  .dashboard-welcome {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 18px;
+    padding: 20px;
+  }
+
+  .dashboard-welcome h2 {
+    font-size: 19px;
+  }
+
+  .dashboard-welcome .primary-button {
+    width: 100%;
+  }
+
   .login-page {
     padding: 18px;
   }
