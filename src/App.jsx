@@ -498,13 +498,24 @@ function fromSupabaseTeacher(teacher) {
 }
 
 function toSupabaseClass(classRecord, userId) {
+  const grade =
+    classRecord.grade ||
+    classRecord.gradeLevel ||
+    classRecord.grade_level ||
+    "";
+  const section =
+    classRecord.section ||
+    classRecord.sectionName ||
+    classRecord.section_name ||
+    "";
+
   return {
     id: classRecord.id,
     user_id: userId,
-    grade: classRecord.grade,
-    grade_level: classRecord.grade,
-    section: classRecord.section,
-    section_name: classRecord.section,
+    grade,
+    grade_level: grade,
+    section,
+    section_name: section,
     school_year: classRecord.schoolYear,
     adviser_id: classRecord.adviserId || null,
     substitute_teacher_id:
