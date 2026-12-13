@@ -265,7 +265,12 @@ function createCloudStudentId(userId, lrn) {
     hash = (hash * 31 + source.charCodeAt(index)) >>> 0;
   }
 
-  return 1000000000 + (hash % 1000000000);
+  const hex = hash.toString(16).padStart(8, "0");
+  const secondHex = (hash ^ 0x5a5a5a5a)
+    .toString(16)
+    .padStart(8, "0");
+
+  return `${hex.slice(0, 8)}-${secondHex.slice(0, 4)}-4${secondHex.slice(1, 4)}-8${secondHex.slice(1, 4)}-${hex}${secondHex}`;
 }
 
 function toSupabaseStudent(student, userId) {
@@ -350,6 +355,14 @@ async function saveStudentsToSupabase(students, userId) {
 }
 
 function toSupabaseTeacher(teacher, userId) {
+  const fullName = [
+    teacher.firstName,
+    teacher.middleName,
+    teacher.lastName,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return {
     id: teacher.id,
     user_id: userId,
@@ -357,6 +370,7 @@ function toSupabaseTeacher(teacher, userId) {
     first_name: teacher.firstName,
     middle_name: teacher.middleName,
     last_name: teacher.lastName,
+    full_name: fullName,
     email: teacher.email,
     subject: teacher.subject,
     status: teacher.status,
@@ -1642,7 +1656,7 @@ async function handleLogout() {
     closeClassModal();
   }
 
-  function exportAdvisersAndClasses() {
+  function exportAdvisers() {
     const adviserRows = teachers.map((teacher) => [
       teacher.employeeId || "",
       teacher.firstName || "",
@@ -1653,6 +1667,24 @@ async function handleLogout() {
       teacher.status || "Active",
     ]);
 
+    const workbook = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.aoa_to_sheet([
+        ADVISER_IMPORT_HEADERS,
+        ...adviserRows,
+      ]),
+      "Advisers"
+    );
+
+    XLSX.writeFile(
+      workbook,
+      "PROJECT_E-ATTEND_Advisers.xlsx"
+    );
+  }
+
+  function exportClasses() {
     const classRows = classes.map((classRecord) => {
       const adviser = teachers.find(
         (teacher) => teacher.id === classRecord.adviserId
@@ -1677,15 +1709,6 @@ async function handleLogout() {
     XLSX.utils.book_append_sheet(
       workbook,
       XLSX.utils.aoa_to_sheet([
-        ADVISER_IMPORT_HEADERS,
-        ...adviserRows,
-      ]),
-      "Advisers"
-    );
-
-    XLSX.utils.book_append_sheet(
-      workbook,
-      XLSX.utils.aoa_to_sheet([
         CLASS_IMPORT_HEADERS,
         ...classRows,
       ]),
@@ -1694,7 +1717,7 @@ async function handleLogout() {
 
     XLSX.writeFile(
       workbook,
-      "PROJECT_E-ATTEND_Advisers_Classes.xlsx"
+      "PROJECT_E-ATTEND_Classes.xlsx"
     );
   }
 
@@ -1870,12 +1893,26 @@ async function handleLogout() {
                 onChange={importAdvisersAndClasses}
               />
             </label>
-            <button
-              className="secondary-button"
-              onClick={exportAdvisersAndClasses}
+            <select
+              className="export-choice"
+              defaultValue=""
+              onChange={(event) => {
+                if (event.target.value === "advisers") {
+                  exportAdvisers();
+                } else if (event.target.value === "classes") {
+                  exportClasses();
+                }
+
+                event.target.value = "";
+              }}
+              aria-label="Choose what to export"
             >
-              ↓ Export Excel
-            </button>
+              <option value="" disabled>
+                ↓ Export
+              </option>
+              <option value="advisers">Export Advisers</option>
+              <option value="classes">Export Classes</option>
+            </select>
             <button
               className="primary-button"
               onClick={() =>
