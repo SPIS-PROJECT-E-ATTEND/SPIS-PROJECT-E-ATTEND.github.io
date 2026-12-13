@@ -74,8 +74,9 @@ const emptyClassForm = {
 };
 
 const DB_NAME = "ProjectEAttendDB";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = "students";
+const TEACHERS_CLASSES_STORE = "teachersClasses";
 
 function openStudentDatabase() {
   return new Promise((resolve, reject) => {
@@ -89,10 +90,82 @@ function openStudentDatabase() {
           keyPath: "id",
         });
       }
+
+      if (
+        !database.objectStoreNames.contains(TEACHERS_CLASSES_STORE)
+      ) {
+        database.createObjectStore(TEACHERS_CLASSES_STORE, {
+          keyPath: "type",
+        });
+      }
     };
 
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
+  });
+}
+
+async function loadTeachersClassesFromDatabase() {
+  const database = await openStudentDatabase();
+
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(
+      TEACHERS_CLASSES_STORE,
+      "readonly"
+    );
+    const request = transaction
+      .objectStore(TEACHERS_CLASSES_STORE)
+      .getAll();
+
+    request.onsuccess = () => {
+      const records = request.result || [];
+      resolve({
+        teachers:
+          records.find((item) => item.type === "teachers")
+            ?.records || [],
+        classes:
+          records.find((item) => item.type === "classes")
+            ?.records || [],
+      });
+      database.close();
+    };
+
+    request.onerror = () => {
+      reject(request.error);
+      database.close();
+    };
+  });
+}
+
+async function saveTeachersClassesToDatabase(teachers, classes) {
+  const database = await openStudentDatabase();
+
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(
+      TEACHERS_CLASSES_STORE,
+      "readwrite"
+    );
+    const store = transaction.objectStore(
+      TEACHERS_CLASSES_STORE
+    );
+
+    store.put({ type: "teachers", records: teachers });
+    store.put({ type: "classes", records: classes });
+
+    transaction.oncomplete = () => {
+      database.close();
+      resolve();
+    };
+
+    transaction.onerror = () => {
+      database.close();
+      reject(transaction.error);
+    };
+
+    transaction.onabort = () => {
+      database.close();
+      reject(transaction.error);
+    };
   });
 }
 
@@ -192,6 +265,18 @@ function mergeStudentRecords(localStudents, cloudStudents) {
 
   cloudStudents.forEach((student) => {
     merged.set(student.lrn, student);
+  });
+
+  return Array.from(merged.values());
+}
+
+function mergeById(localRecords, cloudRecords) {
+  const merged = new Map(
+    localRecords.map((record) => [record.id, record])
+  );
+
+  cloudRecords.forEach((record) => {
+    merged.set(record.id, record);
   });
 
   return Array.from(merged.values());
@@ -493,14 +578,29 @@ const [excelFileName, setExcelFileName] = useState("");
     async function loadTeachersAndClasses() {
       try {
         setTeachersClassesError("");
-        const [savedTeachers, savedClasses] = await Promise.all([
+        const [
+          savedTeachers,
+          savedClasses,
+          localTeachersClasses,
+        ] = await Promise.all([
           loadTeachersFromSupabase(),
           loadClassesFromSupabase(),
+          loadTeachersClassesFromDatabase(),
         ]);
 
         if (mounted) {
-          setTeachers(savedTeachers);
-          setClasses(savedClasses);
+          setTeachers(
+            mergeById(
+              localTeachersClasses.teachers,
+              savedTeachers
+            )
+          );
+          setClasses(
+            mergeById(
+              localTeachersClasses.classes,
+              savedClasses
+            )
+          );
           setTeachersClassesLoadedFor(session.user.id);
         }
       } catch (error) {
@@ -509,6 +609,18 @@ const [excelFileName, setExcelFileName] = useState("");
           error
         );
         if (mounted) {
+          try {
+            const localTeachersClasses =
+              await loadTeachersClassesFromDatabase();
+            setTeachers(localTeachersClasses.teachers);
+            setClasses(localTeachersClasses.classes);
+          } catch (localError) {
+            console.error(
+              "Unable to load local adviser backup:",
+              localError
+            );
+          }
+
           setTeachersClassesError(
             "Unable to load Advisers & Classes. Run the Supabase migration and check table permissions."
           );
@@ -531,6 +643,18 @@ const [excelFileName, setExcelFileName] = useState("");
     if (!teachersClassesLoaded || !session) return;
 
     async function saveTeachersAndClasses() {
+      try {
+        await saveTeachersClassesToDatabase(
+          teachers,
+          classes
+        );
+      } catch (error) {
+        console.error(
+          "Unable to save local adviser backup:",
+          error
+        );
+      }
+
       try {
         await Promise.all([
           saveTeachersToSupabase(teachers, session.user.id),
