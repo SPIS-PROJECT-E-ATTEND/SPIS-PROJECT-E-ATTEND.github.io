@@ -70,6 +70,7 @@ const emptyClassForm = {
   schoolYear: "2026-2027",
   subject: "",
   adviserId: "",
+  substituteTeacherId: "",
 };
 
 const DB_NAME = "ProjectEAttendDB";
@@ -255,6 +256,8 @@ function toSupabaseClass(classRecord, userId) {
     school_year: classRecord.schoolYear,
     subject: classRecord.subject,
     adviser_id: classRecord.adviserId || null,
+    substitute_teacher_id:
+      classRecord.substituteTeacherId || null,
   };
 }
 
@@ -266,6 +269,8 @@ function fromSupabaseClass(classRecord) {
     schoolYear: classRecord.school_year,
     subject: classRecord.subject || "",
     adviserId: classRecord.adviser_id || "",
+    substituteTeacherId:
+      classRecord.substitute_teacher_id || "",
   };
 }
 
@@ -1391,6 +1396,8 @@ async function handleLogout() {
         schoolYear: classRecord.schoolYear,
         subject: classRecord.subject,
         adviserId: classRecord.adviserId,
+        substituteTeacherId:
+          classRecord.substituteTeacherId,
       });
     } else {
       setEditingClassId(null);
@@ -1447,12 +1454,15 @@ async function handleLogout() {
     closeClassModal();
   }
 
-  function getTeacherName(teacherId) {
+  function getTeacherName(
+    teacherId,
+    emptyMessage = "No adviser assigned"
+  ) {
     const teacher = teachers.find(
       (item) => item.id === teacherId
     );
 
-    if (!teacher) return "No adviser assigned";
+    if (!teacher) return emptyMessage;
 
     return `${teacher.firstName} ${teacher.middleName ? `${teacher.middleName} ` : ""}${teacher.lastName}`;
   }
@@ -1622,6 +1632,7 @@ async function handleLogout() {
                     <th>Section</th>
                     <th>Subject</th>
                     <th>Adviser</th>
+                    <th>Substitute Teacher</th>
                     <th>School Year</th>
                     <th>Action</th>
                   </tr>
@@ -1634,6 +1645,12 @@ async function handleLogout() {
                       <td>{classRecord.subject || "—"}</td>
                       <td>
                         {getTeacherName(classRecord.adviserId)}
+                      </td>
+                      <td>
+                        {getTeacherName(
+                          classRecord.substituteTeacherId,
+                          "No substitute assigned"
+                        )}
                       </td>
                       <td>{classRecord.schoolYear}</td>
                       <td>
@@ -1650,7 +1667,7 @@ async function handleLogout() {
                   ))}
                   {classes.length === 0 && (
                     <tr>
-                      <td colSpan="6" className="empty-state">
+                      <td colSpan="7" className="empty-state">
                         No class records yet.
                       </td>
                     </tr>
@@ -1889,6 +1906,38 @@ async function handleLogout() {
                       }
                     >
                       <option value="">No adviser assigned</option>
+                      {teachers
+                        .filter(
+                          (teacher) =>
+                            teacher.status === "Active"
+                        )
+                        .map((teacher) => (
+                          <option
+                            key={teacher.id}
+                            value={teacher.id}
+                          >
+                            {teacher.firstName}{" "}
+                            {teacher.middleName
+                              ? `${teacher.middleName} `
+                              : ""}
+                            {teacher.lastName}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Substitute Teacher</label>
+                    <select
+                      value={classForm.substituteTeacherId}
+                      onChange={(event) =>
+                        setClassForm({
+                          ...classForm,
+                          substituteTeacherId:
+                            event.target.value,
+                        })
+                      }
+                    >
+                      <option value="">No substitute assigned</option>
                       {teachers
                         .filter(
                           (teacher) =>

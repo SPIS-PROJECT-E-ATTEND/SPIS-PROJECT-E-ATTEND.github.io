@@ -90,6 +90,7 @@ ALTER TABLE public.classes
   ADD COLUMN IF NOT EXISTS school_year text,
   ADD COLUMN IF NOT EXISTS subject text,
   ADD COLUMN IF NOT EXISTS adviser_id uuid REFERENCES public.teachers(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS substitute_teacher_id uuid REFERENCES public.teachers(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 
 CREATE UNIQUE INDEX IF NOT EXISTS classes_user_grade_section_year_key
