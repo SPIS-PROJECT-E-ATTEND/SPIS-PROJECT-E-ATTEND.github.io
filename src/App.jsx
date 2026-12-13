@@ -43,6 +43,14 @@ const menuItems = [
   { name: "Settings", icon: "⚙" },
 ];
 
+function getLocalDateString() {
+  const now = new Date();
+  const localTime = new Date(
+    now.getTime() - now.getTimezoneOffset() * 60000
+  );
+  return localTime.toISOString().slice(0, 10);
+}
+
 const emptyForm = {
   lrn: "",
   firstName: "",
@@ -610,6 +618,60 @@ async function saveClassesToSupabase(classes, userId) {
   if (error) throw error;
 }
 
+function fromSupabaseAttendance(record) {
+  return {
+    id: record.id,
+    classId: record.class_id,
+    studentLrn: record.student_lrn,
+    attendanceDate: record.attendance_date,
+    schoolYear: record.school_year,
+    status: record.status,
+    remarks: record.remarks || "",
+  };
+}
+
+function toSupabaseAttendance(record, userId) {
+  return {
+    user_id: userId,
+    class_id: record.classId,
+    student_lrn: record.studentLrn,
+    attendance_date: record.attendanceDate,
+    school_year: record.schoolYear,
+    status: record.status,
+    remarks: record.remarks || "",
+    updated_at: new Date().toISOString(),
+  };
+}
+
+async function loadAttendanceFromSupabase() {
+  const { data, error } = await supabase
+    .from("attendance")
+    .select("*")
+    .order("attendance_date", { ascending: false });
+
+  if (error) throw error;
+
+  return (data || []).map(fromSupabaseAttendance);
+}
+
+async function saveAttendanceToSupabase(records, userId) {
+  if (records.length === 0) return;
+
+  const { error } = await supabase
+    .from("attendance")
+    .upsert(
+      records.map((record) =>
+        toSupabaseAttendance(record, userId)
+      ),
+      {
+        onConflict:
+          "user_id,class_id,student_lrn,attendance_date",
+      }
+    );
+
+  if (error) throw error;
+}
+
 function App() {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -635,6 +697,16 @@ const [loginLoading, setLoginLoading] = useState(false);
     useState("");
   const [teachersClassesTab, setTeachersClassesTab] =
     useState("Teachers");
+  const [attendanceRecords, setAttendanceRecords] = useState([]);
+  const [attendanceLoaded, setAttendanceLoaded] = useState(false);
+  const [attendanceSaving, setAttendanceSaving] = useState(false);
+  const [attendanceError, setAttendanceError] = useState("");
+  const [attendanceDate, setAttendanceDate] =
+    useState(getLocalDateString);
+  const [attendanceSchoolYear, setAttendanceSchoolYear] =
+    useState("2026-2027");
+  const [attendanceClassId, setAttendanceClassId] =
+    useState("");
   const [showTeacherModal, setShowTeacherModal] = useState(false);
   const [editingTeacherId, setEditingTeacherId] = useState(null);
   const [teacherForm, setTeacherForm] = useState(emptyTeacherForm);
@@ -839,6 +911,43 @@ const [excelFileName, setExcelFileName] = useState("");
     }
 
     loadTeachersAndClasses();
+
+    return () => {
+      mounted = false;
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (!session) {
+      setAttendanceLoaded(false);
+      return;
+    }
+
+    let mounted = true;
+
+    async function loadAttendance() {
+      try {
+        const records = await loadAttendanceFromSupabase();
+        if (mounted) {
+          setAttendanceRecords(records);
+          setAttendanceError("");
+        }
+      } catch (error) {
+        console.error(
+          "Unable to load attendance records:",
+          error
+        );
+        if (mounted) {
+          setAttendanceError(
+            "Unable to load attendance records. Run the Supabase migration and check table permissions."
+          );
+        }
+      } finally {
+        if (mounted) setAttendanceLoaded(true);
+      }
+    }
+
+    loadAttendance();
 
     return () => {
       mounted = false;
@@ -1281,6 +1390,134 @@ async function exportStudentsToExcel() {
 
     return matchesSearch && matchesGrade && matchesStatus;
   });
+
+  const attendanceSchoolYears = Array.from(
+    new Set(classes.map((classRecord) => classRecord.schoolYear))
+  ).sort();
+  const selectedAttendanceSchoolYear =
+    attendanceSchoolYears.includes(attendanceSchoolYear)
+      ? attendanceSchoolYear
+      : attendanceSchoolYears[0] || "";
+  const attendanceClassesForYear = classes.filter(
+    (classRecord) =>
+      classRecord.schoolYear === selectedAttendanceSchoolYear
+  );
+  const selectedAttendanceClass =
+    attendanceClassesForYear.find(
+      (classRecord) =>
+        classRecord.id === attendanceClassId
+    ) || attendanceClassesForYear[0];
+  const attendanceStudents = selectedAttendanceClass
+    ? students.filter(
+        (student) =>
+          student.status === "Enrolled" &&
+          student.grade === selectedAttendanceClass.grade &&
+          student.section === selectedAttendanceClass.section &&
+          student.schoolYear ===
+            selectedAttendanceClass.schoolYear
+      )
+    : [];
+  const attendanceRows = attendanceStudents.map((student) => {
+    const record = attendanceRecords.find(
+      (item) =>
+        item.classId === selectedAttendanceClass?.id &&
+        item.studentLrn === student.lrn &&
+        item.attendanceDate === attendanceDate
+    );
+
+    return {
+      student,
+      status: record?.status || "Present",
+      remarks: record?.remarks || "",
+    };
+  });
+  const attendanceSummary = attendanceRows.reduce(
+    (summary, row) => {
+      summary[row.status] = (summary[row.status] || 0) + 1;
+      return summary;
+    },
+    { Present: 0, Absent: 0, Late: 0 }
+  );
+
+  function updateAttendanceRecord(studentLrn, field, value) {
+    if (!selectedAttendanceClass) return;
+
+    setAttendanceRecords((previous) => {
+      const existingIndex = previous.findIndex(
+        (record) =>
+          record.classId === selectedAttendanceClass.id &&
+          record.studentLrn === studentLrn &&
+          record.attendanceDate === attendanceDate
+      );
+      const existing =
+        existingIndex >= 0
+          ? previous[existingIndex]
+          : {
+              classId: selectedAttendanceClass.id,
+              studentLrn,
+              attendanceDate,
+              schoolYear:
+                selectedAttendanceClass.schoolYear,
+              status: "Present",
+              remarks: "",
+            };
+      const updated = { ...existing, [field]: value };
+
+      if (existingIndex >= 0) {
+        return previous.map((record, index) =>
+          index === existingIndex ? updated : record
+        );
+      }
+
+      return [...previous, updated];
+    });
+  }
+
+  async function saveAttendance() {
+    if (!session || !selectedAttendanceClass) return;
+
+    const records = attendanceRows.map((row) => ({
+      classId: selectedAttendanceClass.id,
+      studentLrn: row.student.lrn,
+      attendanceDate,
+      schoolYear: selectedAttendanceClass.schoolYear,
+      status: row.status,
+      remarks: row.remarks,
+    }));
+
+    setAttendanceSaving(true);
+    setAttendanceError("");
+
+    try {
+      await saveAttendanceToSupabase(
+        records,
+        session.user.id
+      );
+      setAttendanceRecords((previous) => {
+        const merged = new Map(
+          previous.map((record) => [
+            `${record.classId}:${record.studentLrn}:${record.attendanceDate}`,
+            record,
+          ])
+        );
+        records.forEach((record) =>
+          merged.set(
+            `${record.classId}:${record.studentLrn}:${record.attendanceDate}`,
+            record
+          )
+        );
+        return Array.from(merged.values());
+      });
+      setSuccessMessage("Attendance saved successfully.");
+    } catch (error) {
+      console.error("Unable to save attendance:", error);
+      setAttendanceError(
+        `Unable to save attendance: ${error.message || "Unknown database error"}`
+      );
+    } finally {
+      setAttendanceSaving(false);
+    }
+  }
 
   function openAddModal() {
     setEditingId(null);
@@ -2686,6 +2923,215 @@ function renderImportModal() {
   );
 }
 
+  function renderAttendancePage() {
+    return (
+      <div className="attendance-page">
+        <div className="module-header">
+          <div>
+            <h2>Daily Attendance</h2>
+            <p>
+              Record and review student attendance by class and date.
+            </p>
+          </div>
+        </div>
+
+        <div className="attendance-controls">
+          <div className="form-group">
+            <label>School Year</label>
+            <select
+              value={selectedAttendanceSchoolYear}
+              onChange={(event) => {
+                setAttendanceSchoolYear(event.target.value);
+                setAttendanceClassId("");
+              }}
+            >
+              {attendanceSchoolYears.map((schoolYear) => (
+                <option key={schoolYear} value={schoolYear}>
+                  {schoolYear}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="form-group">
+            <label>Class</label>
+            <select
+              value={selectedAttendanceClass?.id || ""}
+              onChange={(event) =>
+                setAttendanceClassId(event.target.value)
+              }
+              disabled={attendanceClassesForYear.length === 0}
+            >
+              {attendanceClassesForYear.length === 0 && (
+                <option value="">No classes available</option>
+              )}
+              {attendanceClassesForYear.map((classRecord) => (
+                <option
+                  key={classRecord.id}
+                  value={classRecord.id}
+                >
+                  {classRecord.grade} - {classRecord.section}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="form-group">
+            <label>Date</label>
+            <input
+              type="date"
+              value={attendanceDate}
+              onChange={(event) =>
+                setAttendanceDate(event.target.value)
+              }
+            />
+          </div>
+        </div>
+
+        {!attendanceLoaded && (
+          <p className="attendance-loading">
+            Loading attendance records...
+          </p>
+        )}
+
+        {attendanceError && (
+          <div className="form-error storage-error">
+            {attendanceError}
+          </div>
+        )}
+
+        {selectedAttendanceClass ? (
+          <>
+            <div className="module-summary attendance-summary">
+              <div>
+                <span>Total Students</span>
+                <strong>{attendanceRows.length}</strong>
+              </div>
+              <div>
+                <span>Present</span>
+                <strong>{attendanceSummary.Present}</strong>
+              </div>
+              <div>
+                <span>Absent</span>
+                <strong>{attendanceSummary.Absent}</strong>
+              </div>
+              <div>
+                <span>Late</span>
+                <strong>{attendanceSummary.Late}</strong>
+              </div>
+            </div>
+
+            <div className="table-panel">
+              <div className="module-table-title attendance-title">
+                <div>
+                  <h3>
+                    {selectedAttendanceClass.grade} -{" "}
+                    {selectedAttendanceClass.section}
+                  </h3>
+                  <p>
+                    {selectedAttendanceClass.schoolYear} |{" "}
+                    {attendanceDate}
+                  </p>
+                </div>
+                <button
+                  className="primary-button"
+                  onClick={saveAttendance}
+                  disabled={
+                    attendanceSaving ||
+                    !attendanceLoaded ||
+                    attendanceRows.length === 0
+                  }
+                >
+                  {attendanceSaving
+                    ? "Saving..."
+                    : "Save Attendance"}
+                </button>
+              </div>
+
+              <div className="table-responsive">
+                <table className="students-table">
+                  <thead>
+                    <tr>
+                      <th>Student</th>
+                      <th>LRN</th>
+                      <th>Status</th>
+                      <th>Remarks</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {attendanceRows.map((row) => (
+                      <tr key={row.student.lrn}>
+                        <td>
+                          <strong>
+                            {row.student.lastName},{" "}
+                            {row.student.firstName}
+                            {row.student.middleName
+                              ? ` ${row.student.middleName}`
+                              : ""}
+                          </strong>
+                        </td>
+                        <td>{row.student.lrn}</td>
+                        <td>
+                          <select
+                            className="attendance-status"
+                            value={row.status}
+                            onChange={(event) =>
+                              updateAttendanceRecord(
+                                row.student.lrn,
+                                "status",
+                                event.target.value
+                              )
+                            }
+                          >
+                            <option value="Present">Present</option>
+                            <option value="Absent">Absent</option>
+                            <option value="Late">Late</option>
+                          </select>
+                        </td>
+                        <td>
+                          <input
+                            className="attendance-remarks"
+                            value={row.remarks}
+                            onChange={(event) =>
+                              updateAttendanceRecord(
+                                row.student.lrn,
+                                "remarks",
+                                event.target.value
+                              )
+                            }
+                            placeholder="Optional remarks"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                    {attendanceRows.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan="4"
+                          className="empty-state"
+                        >
+                          No enrolled students found for this class.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="panel coming-soon">
+            <h3>No class available</h3>
+            <p>
+              Add a class in Advisers & Classes before recording
+              attendance.
+            </p>
+          </div>
+        )}
+      </div>
+    );
+  }
+
 
   function renderDashboard() {
     return (
@@ -2958,6 +3404,8 @@ console.log("PROJECT E-ATTEND: APP COMPONENT LOADED");
   renderStudentsPage()
 ) : activePage === "Advisers & Classes" ? (
   renderTeachersClassesPage()
+) : activePage === "Attendance" ? (
+  renderAttendancePage()
 ) : (
   <div className="panel coming-soon">
     <h3>{activePage}</h3>

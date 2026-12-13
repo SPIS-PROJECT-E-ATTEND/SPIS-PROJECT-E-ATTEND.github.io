@@ -113,6 +113,64 @@ ALTER TABLE public.classes
 CREATE UNIQUE INDEX IF NOT EXISTS classes_user_grade_section_year_key
   ON public.classes (user_id, grade, section, school_year);
 
+CREATE TABLE IF NOT EXISTS public.attendance (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  class_id uuid NOT NULL REFERENCES public.classes(id) ON DELETE CASCADE,
+  student_lrn text NOT NULL,
+  attendance_date date NOT NULL,
+  school_year text NOT NULL,
+  status text NOT NULL,
+  remarks text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.attendance
+  ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS class_id uuid REFERENCES public.classes(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS student_lrn text,
+  ADD COLUMN IF NOT EXISTS attendance_date date,
+  ADD COLUMN IF NOT EXISTS school_year text,
+  ADD COLUMN IF NOT EXISTS status text,
+  ADD COLUMN IF NOT EXISTS remarks text,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
+ALTER TABLE public.attendance
+  ALTER COLUMN id SET DEFAULT gen_random_uuid();
+
+CREATE UNIQUE INDEX IF NOT EXISTS attendance_user_class_student_date_key
+  ON public.attendance (
+    user_id,
+    class_id,
+    student_lrn,
+    attendance_date
+  );
+
+ALTER TABLE public.attendance ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can read their own attendance" ON public.attendance;
+CREATE POLICY "Users can read their own attendance"
+  ON public.attendance FOR SELECT TO authenticated
+  USING ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users can insert their own attendance" ON public.attendance;
+CREATE POLICY "Users can insert their own attendance"
+  ON public.attendance FOR INSERT TO authenticated
+  WITH CHECK ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users can update their own attendance" ON public.attendance;
+CREATE POLICY "Users can update their own attendance"
+  ON public.attendance FOR UPDATE TO authenticated
+  USING ((SELECT auth.uid()) = user_id)
+  WITH CHECK ((SELECT auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Users can delete their own attendance" ON public.attendance;
+CREATE POLICY "Users can delete their own attendance"
+  ON public.attendance FOR DELETE TO authenticated
+  USING ((SELECT auth.uid()) = user_id);
+
 -- Older class schemas used a required school_year_id column. The app stores
 -- the school year as text in school_year, so make the legacy column optional.
 DO $$
