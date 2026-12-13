@@ -1,7 +1,9 @@
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import * as XLSX from "xlsx";
 import ExcelJS from "exceljs";
+import QRCode from "qrcode";
+import { Html5Qrcode } from "html5-qrcode";
 import { supabase } from "./supabaseClient";
 import "./App.css";
 
@@ -72,6 +74,37 @@ function getMonthDateRange(monthValue) {
   const [year, month] = monthValue.split("-").map(Number);
   const numberOfDays = new Date(year, month, 0).getDate();
   return getDateRange(`${monthValue}-01`, numberOfDays);
+}
+
+function createStudentQrPayload(student, userId) {
+  return JSON.stringify({
+    type: "PROJECT_E_ATTEND",
+    userId,
+    lrn: student.lrn,
+  });
+}
+
+function parseStudentQrPayload(payload) {
+  try {
+    const parsed = JSON.parse(payload);
+
+    if (
+      parsed?.type === "PROJECT_E_ATTEND" &&
+      typeof parsed.lrn === "string"
+    ) {
+      return {
+        lrn: parsed.lrn,
+        userId: parsed.userId || "",
+      };
+    }
+  } catch {
+    // Raw LRN payloads remain supported for older QR codes.
+  }
+
+  return {
+    lrn: payload.trim(),
+    userId: "",
+  };
 }
 
 const emptyForm = {
@@ -681,6 +714,66 @@ async function loadAttendanceFromSupabase() {
   return (data || []).map(fromSupabaseAttendance);
 }
 
+async function recordQrAttendance(
+  studentLrn,
+  userId,
+  students,
+  classes
+) {
+  const student = students.find(
+    (item) => item.lrn === studentLrn
+  );
+
+  if (!student) {
+    throw new Error(
+      "This QR code does not match a registered student."
+    );
+  }
+
+  const classRecord = classes.find(
+    (item) =>
+      item.grade === student.grade &&
+      item.section === student.section &&
+      item.schoolYear === student.schoolYear
+  );
+
+  if (!classRecord) {
+    throw new Error(
+      "No class record matches this student's grade, section, and school year."
+    );
+  }
+
+  const attendanceDate = getLocalDateString();
+  const record = {
+    user_id: userId,
+    class_id: classRecord.id,
+    student_lrn: student.lrn,
+    attendance_date: attendanceDate,
+    school_year: student.schoolYear,
+    status: "Present",
+    remarks: "QR scan",
+    updated_at: new Date().toISOString(),
+  };
+
+  const { error } = await supabase
+    .from("attendance")
+    .upsert(record, {
+      onConflict:
+        "user_id,class_id,student_lrn,attendance_date",
+    });
+
+  if (error) throw error;
+
+  return {
+    classId: classRecord.id,
+    studentLrn: student.lrn,
+    attendanceDate,
+    schoolYear: student.schoolYear,
+    status: "Present",
+    remarks: "QR scan",
+  };
+}
+
 function App() {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -723,6 +816,14 @@ const [loginLoading, setLoginLoading] = useState(false);
     useState("2026-2027");
   const [attendanceClassId, setAttendanceClassId] =
     useState("");
+  const [qrCodeData, setQrCodeData] = useState({});
+  const [qrSearchTerm, setQrSearchTerm] = useState("");
+  const [qrScannerActive, setQrScannerActive] =
+    useState(false);
+  const [qrScanMessage, setQrScanMessage] = useState("");
+  const [qrScanError, setQrScanError] = useState("");
+  const qrScannerRef = useRef(null);
+  const qrProcessingRef = useRef(false);
   const [showTeacherModal, setShowTeacherModal] = useState(false);
   const [editingTeacherId, setEditingTeacherId] = useState(null);
   const [teacherForm, setTeacherForm] = useState(emptyTeacherForm);
@@ -969,6 +1070,26 @@ const [excelFileName, setExcelFileName] = useState("");
       mounted = false;
     };
   }, [session]);
+
+  useEffect(() => {
+    if (activePage !== "QR Management") return;
+
+    return () => {
+      const scanner = qrScannerRef.current;
+      if (scanner) {
+        scanner
+          .stop()
+          .then(() => scanner.clear())
+          .catch((error) =>
+            console.error("Unable to stop QR scanner:", error)
+          )
+          .finally(() => {
+            qrScannerRef.current = null;
+          });
+      }
+      qrProcessingRef.current = false;
+    };
+  }, [activePage]);
 
   const teachersClassesLoaded =
     session?.user?.id === teachersClassesLoadedFor;
@@ -1508,6 +1629,181 @@ async function exportStudentsToExcel() {
     },
     { Present: 0, Absent: 0, Late: 0, "Not scanned": 0 }
   );
+
+  async function generateStudentQr(student) {
+  if (!session) return "";
+
+  const dataUrl = await QRCode.toDataURL(
+    createStudentQrPayload(student, session.user.id),
+    {
+      width: 220,
+      margin: 2,
+      color: {
+        dark: "#1f2937",
+        light: "#ffffff",
+      },
+    }
+  );
+
+  setQrCodeData((previous) => ({
+    ...previous,
+    [student.lrn]: dataUrl,
+  }));
+
+  return dataUrl;
+  }
+
+  async function downloadStudentQr(student) {
+  try {
+    setQrScanError("");
+    const dataUrl =
+      qrCodeData[student.lrn] ||
+      (await generateStudentQr(student));
+    const link = document.createElement("a");
+    link.href = dataUrl;
+    link.download = `PROJECT_E-ATTEND_${student.lrn}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } catch (error) {
+    console.error("Unable to generate student QR:", error);
+    setQrScanError(
+      `Unable to generate QR code: ${error.message || "Unknown error"}`
+    );
+  }
+  }
+
+  async function generateAllStudentQrCodes() {
+  if (!session) return;
+
+  try {
+    setQrScanError("");
+    const entries = await Promise.all(
+      students.map(async (student) => [
+        student.lrn,
+        await QRCode.toDataURL(
+          createStudentQrPayload(
+            student,
+            session.user.id
+          ),
+          {
+            width: 220,
+            margin: 2,
+          }
+        ),
+      ])
+    );
+    setQrCodeData(Object.fromEntries(entries));
+    setQrScanMessage(
+      `${entries.length} student QR code(s) generated.`
+    );
+  } catch (error) {
+    console.error("Unable to generate student QR codes:", error);
+    setQrScanError(
+      `Unable to generate QR codes: ${error.message || "Unknown error"}`
+    );
+  }
+  }
+
+  async function handleQrScan(decodedText) {
+  if (!session || qrProcessingRef.current) return;
+
+  qrProcessingRef.current = true;
+  setQrScanError("");
+
+  try {
+    const payload = parseStudentQrPayload(decodedText);
+
+    if (
+      payload.userId &&
+      payload.userId !== session.user.id
+    ) {
+      throw new Error(
+        "This QR code belongs to another account."
+      );
+    }
+
+    const record = await recordQrAttendance(
+      payload.lrn,
+      session.user.id,
+      students,
+      classes
+    );
+
+    setAttendanceRecords((previous) => {
+      const merged = new Map(
+        previous.map((item) => [
+          `${item.classId}:${item.studentLrn}:${item.attendanceDate}`,
+          item,
+        ])
+      );
+      merged.set(
+        `${record.classId}:${record.studentLrn}:${record.attendanceDate}`,
+        record
+      );
+      return Array.from(merged.values());
+    });
+
+    const student = students.find(
+      (item) => item.lrn === payload.lrn
+    );
+    setQrScanMessage(
+      `Attendance recorded for ${student?.firstName || "student"} ${student?.lastName || payload.lrn}.`
+    );
+  } catch (error) {
+    console.error("Unable to record QR attendance:", error);
+    setQrScanError(
+      error.message || "Unable to record QR attendance."
+    );
+  } finally {
+    setTimeout(() => {
+      qrProcessingRef.current = false;
+    }, 1000);
+  }
+  }
+
+  async function startQrScanner() {
+  if (qrScannerRef.current) return;
+
+  setQrScanError("");
+  setQrScanMessage("");
+
+  try {
+    const scanner = new Html5Qrcode("qr-reader");
+    qrScannerRef.current = scanner;
+    await scanner.start(
+      { facingMode: "environment" },
+      {
+        fps: 10,
+        qrbox: { width: 250, height: 250 },
+      },
+      handleQrScan,
+      () => {}
+    );
+    setQrScannerActive(true);
+  } catch (error) {
+    qrScannerRef.current = null;
+    console.error("Unable to start QR scanner:", error);
+    setQrScanError(
+      "Camera access failed. Allow camera permission and try again."
+    );
+  }
+  }
+
+  async function stopQrScanner() {
+  const scanner = qrScannerRef.current;
+  if (!scanner) return;
+
+  try {
+    await scanner.stop();
+    scanner.clear();
+  } catch (error) {
+    console.error("Unable to stop QR scanner:", error);
+  } finally {
+    qrScannerRef.current = null;
+    setQrScannerActive(false);
+  }
+  }
 
   async function exportAttendanceReport() {
   if (!selectedAttendanceClass) return;
@@ -2977,6 +3273,176 @@ function renderImportModal() {
   );
 }
 
+  function renderQrManagementPage() {
+    const filteredQrStudents = students.filter((student) => {
+      const name =
+        `${student.firstName} ${student.middleName} ${student.lastName}`.toLowerCase();
+      const term = qrSearchTerm.toLowerCase().trim();
+      return (
+        name.includes(term) ||
+        student.lrn.toLowerLowerCase().includes(term)
+      );
+    });
+
+    return (
+      <div className="qr-management-page">
+        <div className="module-header">
+          <div>
+            <h2>QR Management</h2>
+            <p>
+              Generate student QR codes and scan them for automatic
+              attendance.
+            </p>
+          </div>
+          <button
+            className="primary-button"
+            onClick={generateAllStudentQrCodes}
+            disabled={students.length === 0}
+          >
+            Generate All QR Codes
+          </button>
+        </div>
+
+        <div className="qr-layout">
+          <div className="table-panel qr-scanner-panel">
+            <div className="module-table-title">
+              <h3>Scan Attendance</h3>
+              <p>
+                Allow camera access, then scan a student's QR code.
+              </p>
+            </div>
+            <div
+              id="qr-reader"
+              className="qr-reader"
+            />
+            <div className="qr-scanner-actions">
+              {!qrScannerActive ? (
+                <button
+                  className="primary-button"
+                  onClick={startQrScanner}
+                >
+                  Start Camera Scanner
+                </button>
+              ) : (
+                <button
+                  className="secondary-button"
+                  onClick={stopQrScanner}
+                >
+                  Stop Camera
+                </button>
+              )}
+            </div>
+            {qrScanMessage && (
+              <div className="qr-message success">
+                {qrScanMessage}
+              </div>
+            )}
+            {qrScanError && (
+              <div className="qr-message error">
+                {qrScanError}
+              </div>
+            )}
+          </div>
+
+          <div className="table-panel qr-code-panel">
+            <div className="module-table-title">
+              <h3>Student QR Codes</h3>
+              <p>
+                Generate and download an individual QR code.
+              </p>
+            </div>
+            <div className="students-toolbar">
+              <div className="search-box">
+                <span>⌕</span>
+                <input
+                  type="text"
+                  placeholder="Search by student name or LRN..."
+                  value={qrSearchTerm}
+                  onChange={(event) =>
+                    setQrSearchTerm(event.target.value)
+                  }
+                />
+              </div>
+            </div>
+            <div className="table-responsive">
+              <table className="students-table">
+                <thead>
+                  <tr>
+                    <th>Student</th>
+                    <th>LRN</th>
+                    <th>Grade & Section</th>
+                    <th>QR Code</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredQrStudents.map((student) => (
+                    <tr key={student.lrn}>
+                      <td>
+                        <strong>
+                          {student.lastName}, {student.firstName}
+                          {student.middleName
+                            ? ` ${student.middleName}`
+                            : ""}
+                        </strong>
+                      </td>
+                      <td>{student.lrn}</td>
+                      <td>
+                        {student.grade} - {student.section}
+                      </td>
+                      <td>
+                        {qrCodeData[student.lrn] ? (
+                          <img
+                            src={qrCodeData[student.lrn]}
+                            alt={`QR code for ${student.firstName}`}
+                            className="qr-code-preview"
+                          />
+                        ) : (
+                          "Not generated"
+                        )}
+                      </td>
+                      <td>
+                        <div className="action-buttons">
+                          <button
+                            className="edit-button"
+                            onClick={() =>
+                              generateStudentQr(student)
+                            }
+                          >
+                            Generate
+                          </button>
+                          <button
+                            className="archive-button"
+                            onClick={() =>
+                              downloadStudentQr(student)
+                            }
+                          >
+                            Download
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredQrStudents.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan="5"
+                        className="empty-state"
+                      >
+                        No student records found.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+
   function renderAttendancePage() {
     return (
       <div className="attendance-page">
@@ -3588,6 +4054,8 @@ console.log("PROJECT E-ATTEND: APP COMPONENT LOADED");
   renderTeachersClassesPage()
 ) : activePage === "Attendance" ? (
   renderAttendancePage()
+) : activePage === "QR Management" ? (
+  renderQrManagementPage()
 ) : (
   <div className="panel coming-soon">
     <h3>{activePage}</h3>

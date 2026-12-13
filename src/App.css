@@ -1348,6 +1348,62 @@ select:focus-visible {
   margin-bottom: 14px;
 }
 
+.qr-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.7fr) minmax(0, 1.3fr);
+  gap: 18px;
+}
+
+.qr-scanner-panel,
+.qr-code-panel {
+  min-width: 0;
+}
+
+.qr-reader {
+  min-height: 280px;
+  margin: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.qr-reader video {
+  width: 100%;
+  border-radius: 10px;
+}
+
+.qr-scanner-actions {
+  display: flex;
+  justify-content: center;
+  padding: 0 18px 18px;
+}
+
+.qr-message {
+  margin: 0 18px 18px;
+  padding: 11px 13px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.qr-message.success {
+  background: #e6f5ec;
+  color: #258653;
+}
+
+.qr-message.error {
+  background: #fde8e8;
+  color: #b42318;
+}
+
+.qr-code-preview {
+  display: block;
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+}
+
 .attendance-report-table th,
 .attendance-report-table td {
   white-space: nowrap;
@@ -1601,6 +1657,10 @@ select:focus-visible {
   .attendance-title {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .qr-layout {
+    grid-template-columns: 1fr;
   }
 
   .attendance-title .primary-button {
