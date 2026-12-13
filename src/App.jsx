@@ -73,6 +73,25 @@ const emptyClassForm = {
   substituteTeacherId: "",
 };
 
+const ADVISER_IMPORT_HEADERS = [
+  "Employee ID",
+  "First Name",
+  "Middle Name",
+  "Last Name",
+  "Email",
+  "Subject",
+  "Status",
+];
+
+const CLASS_IMPORT_HEADERS = [
+  "Grade",
+  "Section",
+  "School Year",
+  "Subject",
+  "Adviser Employee ID",
+  "Substitute Employee ID",
+];
+
 const uppercaseStudentFields = new Set([
   "firstName",
   "middleName",
@@ -1623,6 +1642,197 @@ async function handleLogout() {
     closeClassModal();
   }
 
+  function exportAdvisersAndClasses() {
+    const adviserRows = teachers.map((teacher) => [
+      teacher.employeeId || "",
+      teacher.firstName || "",
+      teacher.middleName || "",
+      teacher.lastName || "",
+      teacher.email || "",
+      teacher.subject || "",
+      teacher.status || "Active",
+    ]);
+
+    const classRows = classes.map((classRecord) => {
+      const adviser = teachers.find(
+        (teacher) => teacher.id === classRecord.adviserId
+      );
+      const substitute = teachers.find(
+        (teacher) =>
+          teacher.id === classRecord.substituteTeacherId
+      );
+
+      return [
+        classRecord.grade || "",
+        classRecord.section || "",
+        classRecord.schoolYear || "",
+        classRecord.subject || "",
+        adviser?.employeeId || "",
+        substitute?.employeeId || "",
+      ];
+    });
+
+    const workbook = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.aoa_to_sheet([
+        ADVISER_IMPORT_HEADERS,
+        ...adviserRows,
+      ]),
+      "Advisers"
+    );
+
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.aoa_to_sheet([
+        CLASS_IMPORT_HEADERS,
+        ...classRows,
+      ]),
+      "Classes"
+    );
+
+    XLSX.writeFile(
+      workbook,
+      "PROJECT_E-ATTEND_Advisers_Classes.xlsx"
+    );
+  }
+
+  function importAdvisersAndClasses(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      try {
+        const workbook = XLSX.read(reader.result, {
+          type: "array",
+        });
+
+        const adviserSheet =
+          workbook.Sheets[workbook.SheetNames[0]];
+        const classSheet =
+          workbook.Sheets[workbook.SheetNames[1]];
+
+        const adviserRows = adviserSheet
+          ? XLSX.utils.sheet_to_json(adviserSheet, {
+              defval: "",
+              raw: false,
+            })
+          : [];
+        const classRows = classSheet
+          ? XLSX.utils.sheet_to_json(classSheet, {
+              defval: "",
+              raw: false,
+            })
+          : [];
+
+        const importedTeachers = adviserRows
+          .map((row) => {
+            const employeeId = String(
+              row["Employee ID"] || ""
+            ).trim();
+            const firstName = String(
+              row["First Name"] || ""
+            ).trim();
+            const lastName = String(
+              row["Last Name"] || ""
+            ).trim();
+
+            if (!employeeId || !firstName || !lastName) {
+              return null;
+            }
+
+            return {
+              id: crypto.randomUUID(),
+              employeeId,
+              firstName,
+              middleName: String(
+                row["Middle Name"] || ""
+              ).trim(),
+              lastName,
+              email: String(row["Email"] || "").trim(),
+              subject: String(row["Subject"] || "").trim(),
+              status:
+                String(row["Status"] || "Active")
+                  .trim()
+                  .toLowerCase() === "inactive"
+                  ? "Inactive"
+                  : "Active",
+            };
+          })
+          .filter(Boolean);
+
+        const importedClasses = classRows
+          .map((row) => {
+            const grade = String(row["Grade"] || "").trim();
+            const section = String(
+              row["Section"] || ""
+            ).trim();
+            const schoolYear = String(
+              row["School Year"] || ""
+            ).trim();
+
+            if (!grade || !section || !schoolYear) {
+              return null;
+            }
+
+            const adviserEmployeeId = String(
+              row["Adviser Employee ID"] || ""
+            ).trim();
+            const substituteEmployeeId = String(
+              row["Substitute Employee ID"] || ""
+            ).trim();
+            const adviser = importedTeachers.find(
+              (teacher) =>
+                teacher.employeeId === adviserEmployeeId
+            );
+            const substitute = importedTeachers.find(
+              (teacher) =>
+                teacher.employeeId === substituteEmployeeId
+            );
+
+            return {
+              id: crypto.randomUUID(),
+              grade,
+              section,
+              schoolYear,
+              subject: String(row["Subject"] || "").trim(),
+              adviserId: adviser?.id || "",
+              substituteTeacherId: substitute?.id || "",
+            };
+          })
+          .filter(Boolean);
+
+        setTeachers((previous) => [
+          ...previous,
+          ...importedTeachers,
+        ]);
+        setClasses((previous) => [
+          ...previous,
+          ...importedClasses,
+        ]);
+        setSuccessMessage(
+          `Imported ${importedTeachers.length} adviser(s) and ${importedClasses.length} class(es).`
+        );
+        setTeachersClassesError("");
+      } catch (error) {
+        console.error(
+          "Unable to import advisers and classes:",
+          error
+        );
+        setTeachersClassesError(
+          "Unable to read the Excel file. Please check its format."
+        );
+      }
+
+      event.target.value = "";
+    };
+
+    reader.readAsArrayBuffer(file);
+  }
+
   function getTeacherName(
     teacherId,
     emptyMessage = "No adviser assigned"
@@ -1651,16 +1861,35 @@ async function handleLogout() {
             </p>
           </div>
 
-          <button
-            className="primary-button"
-            onClick={() =>
-              teachersClassesTab === "Teachers"
-                ? openTeacherModal()
-                : openClassModal()
-            }
-          >
-            + Add {teachersClassesTab === "Teachers" ? "Adviser" : "Class"}
-          </button>
+          <div className="header-actions">
+            <label className="secondary-button file-button">
+              ↑ Import Excel
+              <input
+                type="file"
+                accept=".xlsx,.xls"
+                onChange={importAdvisersAndClasses}
+              />
+            </label>
+            <button
+              className="secondary-button"
+              onClick={exportAdvisersAndClasses}
+            >
+              ↓ Export Excel
+            </button>
+            <button
+              className="primary-button"
+              onClick={() =>
+                teachersClassesTab === "Teachers"
+                  ? openTeacherModal()
+                  : openClassModal()
+              }
+            >
+              + Add{" "}
+              {teachersClassesTab === "Teachers"
+                ? "Adviser"
+                : "Class"}
+            </button>
+          </div>
         </div>
 
         <div className="module-summary">

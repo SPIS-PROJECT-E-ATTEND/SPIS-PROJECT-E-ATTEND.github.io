@@ -1184,6 +1184,25 @@ select:focus-visible {
   margin-bottom: 20px;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.file-button {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.file-button input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
 .module-header h2 {
   margin: 0 0 7px;
   font-size: 21px;
@@ -1448,6 +1467,16 @@ select:focus-visible {
   }
 
   .module-header .primary-button {
+    width: 100%;
+  }
+
+  .header-actions {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .header-actions .primary-button,
+  .header-actions .secondary-button {
     width: 100%;
   }
 
