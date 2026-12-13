@@ -57,19 +57,18 @@ CREATE TABLE IF NOT EXISTS public.teachers (
   middle_name text,
   last_name text NOT NULL,
   email text,
-  subject text,
   status text NOT NULL DEFAULT 'Active',
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
 ALTER TABLE public.teachers
+  DROP COLUMN IF EXISTS subject,
   ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
   ADD COLUMN IF NOT EXISTS employee_id text,
   ADD COLUMN IF NOT EXISTS first_name text,
   ADD COLUMN IF NOT EXISTS middle_name text,
   ADD COLUMN IF NOT EXISTS last_name text,
   ADD COLUMN IF NOT EXISTS email text,
-  ADD COLUMN IF NOT EXISTS subject text,
   ADD COLUMN IF NOT EXISTS status text DEFAULT 'Active',
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 
@@ -91,17 +90,16 @@ CREATE TABLE IF NOT EXISTS public.classes (
   grade text NOT NULL,
   section text NOT NULL,
   school_year text NOT NULL,
-  subject text,
   adviser_id uuid REFERENCES public.teachers(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
 ALTER TABLE public.classes
+  DROP COLUMN IF EXISTS subject,
   ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
   ADD COLUMN IF NOT EXISTS grade text,
   ADD COLUMN IF NOT EXISTS section text,
   ADD COLUMN IF NOT EXISTS school_year text,
-  ADD COLUMN IF NOT EXISTS subject text,
   ADD COLUMN IF NOT EXISTS adviser_id uuid REFERENCES public.teachers(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS substitute_teacher_id uuid REFERENCES public.teachers(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();

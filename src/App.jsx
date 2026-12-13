@@ -61,7 +61,6 @@ const emptyTeacherForm = {
   middleName: "",
   lastName: "",
   email: "",
-  subject: "",
   status: "Active",
 };
 
@@ -69,7 +68,6 @@ const emptyClassForm = {
   grade: "",
   section: "",
   schoolYear: "2026-2027",
-  subject: "",
   adviserId: "",
   substituteTeacherId: "",
 };
@@ -80,7 +78,6 @@ const ADVISER_IMPORT_HEADERS = [
   "Middle Name",
   "Last Name",
   "Email",
-  "Subject",
   "Status",
 ];
 
@@ -88,7 +85,6 @@ const CLASS_IMPORT_HEADERS = [
   "Grade",
   "Section",
   "School Year",
-  "Subject",
   "Adviser Employee ID",
   "Substitute Employee ID",
 ];
@@ -233,10 +229,9 @@ const uppercaseTeacherFields = new Set([
   "firstName",
   "middleName",
   "lastName",
-  "subject",
 ]);
 
-const uppercaseClassFields = new Set(["section", "subject"]);
+const uppercaseClassFields = new Set(["section"]);
 
 const gradeOptions = [
   "Kindergarten",
@@ -481,7 +476,6 @@ function toSupabaseTeacher(teacher, userId) {
     last_name: teacher.lastName,
     full_name: fullName,
     email: teacher.email,
-    subject: teacher.subject,
     status: teacher.status,
   };
 }
@@ -494,7 +488,6 @@ function fromSupabaseTeacher(teacher) {
     middleName: teacher.middle_name || "",
     lastName: teacher.last_name,
     email: teacher.email || "",
-    subject: teacher.subject || "",
     status: teacher.status,
   };
 }
@@ -506,7 +499,6 @@ function toSupabaseClass(classRecord, userId) {
     grade: classRecord.grade,
     section: classRecord.section,
     school_year: classRecord.schoolYear,
-    subject: classRecord.subject,
     adviser_id: classRecord.adviserId || null,
     substitute_teacher_id:
       classRecord.substituteTeacherId || null,
@@ -519,7 +511,6 @@ function fromSupabaseClass(classRecord) {
     grade: classRecord.grade,
     section: classRecord.section,
     schoolYear: classRecord.school_year,
-    subject: classRecord.subject || "",
     adviserId: classRecord.adviser_id || "",
     substituteTeacherId:
       classRecord.substitute_teacher_id || "",
@@ -1655,7 +1646,6 @@ async function handleLogout() {
         middleName: teacher.middleName,
         lastName: teacher.lastName,
         email: teacher.email,
-        subject: teacher.subject,
         status: teacher.status,
       });
     } else {
@@ -1716,7 +1706,6 @@ async function handleLogout() {
         grade: classRecord.grade,
         section: classRecord.section,
         schoolYear: classRecord.schoolYear,
-        subject: classRecord.subject,
         adviserId: classRecord.adviserId,
         substituteTeacherId:
           classRecord.substituteTeacherId,
@@ -1783,7 +1772,6 @@ async function handleLogout() {
       teacher.middleName || "",
       teacher.lastName || "",
       teacher.email || "",
-      teacher.subject || "",
       teacher.status || "Active",
     ]);
 
@@ -1816,7 +1804,6 @@ async function handleLogout() {
         classRecord.grade || "",
         classRecord.section || "",
         classRecord.schoolYear || "",
-        classRecord.subject || "",
         adviser?.employeeId || "",
         substitute?.employeeId || "",
       ];
@@ -1892,7 +1879,6 @@ async function handleLogout() {
               ).trim(),
               lastName,
               email: String(row["Email"] || "").trim(),
-              subject: String(row["Subject"] || "").trim(),
               status:
                 String(row["Status"] || "Active")
                   .trim()
@@ -1937,7 +1923,6 @@ async function handleLogout() {
               grade,
               section,
               schoolYear,
-              subject: String(row["Subject"] || "").trim(),
               adviserId: adviser?.id || "",
               substituteTeacherId: substitute?.id || "",
             };
@@ -2083,7 +2068,7 @@ async function handleLogout() {
           <div className="table-panel">
             <div className="module-table-title">
               <h3>Adviser Records</h3>
-              <p>Adviser profiles and assigned subjects.</p>
+              <p>Adviser profiles and contact information.</p>
             </div>
             <div className="table-responsive">
               <table className="students-table">
@@ -2092,7 +2077,6 @@ async function handleLogout() {
                     <th>Adviser</th>
                     <th>Employee ID</th>
                     <th>Email</th>
-                    <th>Subject</th>
                     <th>Status</th>
                     <th>Action</th>
                   </tr>
@@ -2110,7 +2094,6 @@ async function handleLogout() {
                       </td>
                       <td>{teacher.employeeId}</td>
                       <td>{teacher.email || "—"}</td>
-                      <td>{teacher.subject || "—"}</td>
                       <td>
                         <span
                           className={`status-badge ${
@@ -2160,7 +2143,7 @@ async function handleLogout() {
                   ))}
                   {teachers.length === 0 && (
                     <tr>
-                      <td colSpan="6" className="empty-state">
+                      <td colSpan="5" className="empty-state">
                         No adviser records yet.
                       </td>
                     </tr>
@@ -2173,7 +2156,7 @@ async function handleLogout() {
           <div className="table-panel">
             <div className="module-table-title">
               <h3>Class Records</h3>
-              <p>Sections, advisers, subjects, and school year.</p>
+              <p>Sections, advisers, and school year.</p>
             </div>
             <div className="table-responsive">
               <table className="students-table">
@@ -2181,7 +2164,6 @@ async function handleLogout() {
                   <tr>
                     <th>Grade</th>
                     <th>Section</th>
-                    <th>Subject</th>
                     <th>Adviser</th>
                     <th>Substitute Teacher</th>
                     <th>School Year</th>
@@ -2193,7 +2175,6 @@ async function handleLogout() {
                     <tr key={classRecord.id}>
                       <td>{classRecord.grade}</td>
                       <td>{classRecord.section}</td>
-                      <td>{classRecord.subject || "—"}</td>
                       <td>
                         {getTeacherName(classRecord.adviserId)}
                       </td>
@@ -2218,7 +2199,7 @@ async function handleLogout() {
                   ))}
                   {classes.length === 0 && (
                     <tr>
-                      <td colSpan="7" className="empty-state">
+                      <td colSpan="6" className="empty-state">
                         No class records yet.
                       </td>
                     </tr>
@@ -2336,18 +2317,6 @@ async function handleLogout() {
                       }
                     />
                   </div>
-                  <div className="form-group">
-                    <label>Subject</label>
-                    <input
-                      value={teacherForm.subject}
-                      onChange={(event) =>
-                        handleTeacherFieldChange(
-                          "subject",
-                          event.target.value
-                        )
-                      }
-                    />
-                  </div>
                 </div>
 
                 <div className="modal-actions">
@@ -2443,18 +2412,6 @@ async function handleLogout() {
                         })
                       }
                       required
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Subject</label>
-                    <input
-                      value={classForm.subject}
-                      onChange={(event) =>
-                        handleClassFieldChange(
-                          "subject",
-                          event.target.value
-                        )
-                      }
                     />
                   </div>
                   <div className="form-group">
