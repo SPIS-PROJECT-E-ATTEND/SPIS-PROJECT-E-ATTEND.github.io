@@ -451,7 +451,7 @@ async function saveStudentsToSupabase(students, userId) {
     toSupabaseStudent(student, userId)
   );
 
-  const batchSize = 5;
+  const batchSize = 1;
   const maxAttempts = 3;
 
   for (let index = 0; index < records.length; index += batchSize) {
@@ -466,11 +466,14 @@ async function saveStudentsToSupabase(students, userId) {
         if (error) throw error;
         break;
       } catch (error) {
-        const isFetchFailure =
-          error instanceof TypeError &&
-          error.message === "Failed to fetch";
+        const errorMessage =
+          error instanceof Error ? error.message : "";
+        const isRetryableFailure =
+          (error instanceof TypeError &&
+            errorMessage === "Failed to fetch") ||
+          errorMessage.includes("statement timeout");
 
-        if (!isFetchFailure || attempt === maxAttempts) {
+        if (!isRetryableFailure || attempt === maxAttempts) {
           throw error;
         }
 
