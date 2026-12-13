@@ -73,6 +73,23 @@ const emptyClassForm = {
   substituteTeacherId: "",
 };
 
+const uppercaseStudentFields = new Set([
+  "firstName",
+  "middleName",
+  "lastName",
+  "section",
+]);
+
+const uppercaseTeacherFields = new Set([
+  "employeeId",
+  "firstName",
+  "middleName",
+  "lastName",
+  "subject",
+]);
+
+const uppercaseClassFields = new Set(["section", "subject"]);
+
 const gradeOptions = [
   "Kindergarten",
   ...Array.from({ length: 12 }, (_, index) => `Grade ${index + 1}`),
@@ -221,8 +238,16 @@ async function saveStudentsToDatabase(students) {
   });
 }
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function createCloudStudentId(userId, lrn) {
+  let hash = 0;
+  const source = `${userId}:${lrn}`;
+
+  for (let index = 0; index < source.length; index += 1) {
+    hash = (hash * 31 + source.charCodeAt(index)) >>> 0;
+  }
+
+  return 1000000000 + (hash % 1000000000);
+}
 
 function toSupabaseStudent(student, userId) {
   const record = {
@@ -238,12 +263,7 @@ function toSupabaseStudent(student, userId) {
     photo: student.photo,
   };
 
-  if (
-    (typeof student.id === "string" && UUID_PATTERN.test(student.id)) ||
-    typeof student.id === "number"
-  ) {
-    record.id = student.id;
-  }
+  record.id = createCloudStudentId(userId, student.lrn);
 
   return record;
 }
@@ -565,7 +585,7 @@ const [excelFileName, setExcelFileName] = useState("");
       } catch (error) {
         console.error("Unable to save cloud student records:", error);
         setStudentsError(
-          "Unable to save student records to Supabase. Check the table and permissions."
+          `Unable to save student records to Supabase: ${error.message || "Unknown database error"}`
         );
       }
     }
@@ -1108,7 +1128,27 @@ function exportStudentsToExcel() {
 
     setFormData((previous) => ({
       ...previous,
-      [name]: value,
+      [name]: uppercaseStudentFields.has(name)
+        ? value.toUpperCase()
+        : value,
+    }));
+  }
+
+  function handleTeacherFieldChange(field, value) {
+    setTeacherForm((previous) => ({
+      ...previous,
+      [field]: uppercaseTeacherFields.has(field)
+        ? value.toUpperCase()
+        : value,
+    }));
+  }
+
+  function handleClassFieldChange(field, value) {
+    setClassForm((previous) => ({
+      ...previous,
+      [field]: uppercaseClassFields.has(field)
+        ? value.toUpperCase()
+        : value,
     }));
   }
 
@@ -1840,10 +1880,10 @@ async function handleLogout() {
                     <input
                       value={teacherForm.employeeId}
                       onChange={(event) =>
-                        setTeacherForm({
-                          ...teacherForm,
-                          employeeId: event.target.value,
-                        })
+                        handleTeacherFieldChange(
+                          "employeeId",
+                          event.target.value
+                        )
                       }
                       required
                     />
@@ -1868,10 +1908,10 @@ async function handleLogout() {
                     <input
                       value={teacherForm.firstName}
                       onChange={(event) =>
-                        setTeacherForm({
-                          ...teacherForm,
-                          firstName: event.target.value,
-                        })
+                        handleTeacherFieldChange(
+                          "firstName",
+                          event.target.value
+                        )
                       }
                       required
                     />
@@ -1881,10 +1921,10 @@ async function handleLogout() {
                     <input
                       value={teacherForm.middleName}
                       onChange={(event) =>
-                        setTeacherForm({
-                          ...teacherForm,
-                          middleName: event.target.value,
-                        })
+                        handleTeacherFieldChange(
+                          "middleName",
+                          event.target.value
+                        )
                       }
                     />
                   </div>
@@ -1893,10 +1933,10 @@ async function handleLogout() {
                     <input
                       value={teacherForm.lastName}
                       onChange={(event) =>
-                        setTeacherForm({
-                          ...teacherForm,
-                          lastName: event.target.value,
-                        })
+                        handleTeacherFieldChange(
+                          "lastName",
+                          event.target.value
+                        )
                       }
                       required
                     />
@@ -1919,10 +1959,10 @@ async function handleLogout() {
                     <input
                       value={teacherForm.subject}
                       onChange={(event) =>
-                        setTeacherForm({
-                          ...teacherForm,
-                          subject: event.target.value,
-                        })
+                        handleTeacherFieldChange(
+                          "subject",
+                          event.target.value
+                        )
                       }
                     />
                   </div>
@@ -2002,10 +2042,10 @@ async function handleLogout() {
                     <input
                       value={classForm.section}
                       onChange={(event) =>
-                        setClassForm({
-                          ...classForm,
-                          section: event.target.value,
-                        })
+                        handleClassFieldChange(
+                          "section",
+                          event.target.value
+                        )
                       }
                       required
                     />
@@ -2028,10 +2068,10 @@ async function handleLogout() {
                     <input
                       value={classForm.subject}
                       onChange={(event) =>
-                        setClassForm({
-                          ...classForm,
-                          subject: event.target.value,
-                        })
+                        handleClassFieldChange(
+                          "subject",
+                          event.target.value
+                        )
                       }
                     />
                   </div>
