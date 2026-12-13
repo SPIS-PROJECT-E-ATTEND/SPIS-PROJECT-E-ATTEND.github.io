@@ -77,9 +77,13 @@ ALTER TABLE public.teachers
 ALTER TABLE public.teachers
   DROP CONSTRAINT IF EXISTS teachers_user_id_key;
 
+ALTER TABLE public.teachers
+  DROP CONSTRAINT IF EXISTS teachers_email_key;
+
 -- Some older tables created this as a standalone unique index instead of a
 -- constraint. Remove it too so it cannot reject additional advisers.
 DROP INDEX IF EXISTS public.teachers_user_id_key;
+DROP INDEX IF EXISTS public.teachers_email_key;
 
 CREATE UNIQUE INDEX IF NOT EXISTS teachers_user_employee_key
   ON public.teachers (user_id, employee_id);
