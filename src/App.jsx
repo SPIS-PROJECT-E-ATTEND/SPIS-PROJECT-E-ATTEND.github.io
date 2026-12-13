@@ -73,6 +73,11 @@ const emptyClassForm = {
   substituteTeacherId: "",
 };
 
+const gradeOptions = [
+  "Kindergarten",
+  ...Array.from({ length: 12 }, (_, index) => `Grade ${index + 1}`),
+];
+
 const DB_NAME = "ProjectEAttendDB";
 const DB_VERSION = 2;
 const STORE_NAME = "students";
@@ -1968,7 +1973,7 @@ async function handleLogout() {
                 <div className="form-grid">
                   <div className="form-group">
                     <label>Grade *</label>
-                    <input
+                    <select
                       value={classForm.grade}
                       onChange={(event) =>
                         setClassForm({
@@ -1976,9 +1981,21 @@ async function handleLogout() {
                           grade: event.target.value,
                         })
                       }
-                      placeholder="e.g. Grade 7"
                       required
-                    />
+                    >
+                      <option value="">Select a grade</option>
+                      {!gradeOptions.includes(classForm.grade) &&
+                        classForm.grade && (
+                          <option value={classForm.grade}>
+                            {classForm.grade}
+                          </option>
+                        )}
+                      {gradeOptions.map((grade) => (
+                        <option key={grade} value={grade}>
+                          {grade}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="form-group">
                     <label>Section *</label>
