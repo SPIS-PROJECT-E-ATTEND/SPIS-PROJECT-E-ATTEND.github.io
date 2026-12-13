@@ -630,19 +630,6 @@ function fromSupabaseAttendance(record) {
   };
 }
 
-function toSupabaseAttendance(record, userId) {
-  return {
-    user_id: userId,
-    class_id: record.classId,
-    student_lrn: record.studentLrn,
-    attendance_date: record.attendanceDate,
-    school_year: record.schoolYear,
-    status: record.status,
-    remarks: record.remarks || "",
-    updated_at: new Date().toISOString(),
-  };
-}
-
 async function loadAttendanceFromSupabase() {
   const { data, error } = await supabase
     .from("attendance")
@@ -652,24 +639,6 @@ async function loadAttendanceFromSupabase() {
   if (error) throw error;
 
   return (data || []).map(fromSupabaseAttendance);
-}
-
-async function saveAttendanceToSupabase(records, userId) {
-  if (records.length === 0) return;
-
-  const { error } = await supabase
-    .from("attendance")
-    .upsert(
-      records.map((record) =>
-        toSupabaseAttendance(record, userId)
-      ),
-      {
-        onConflict:
-          "user_id,class_id,student_lrn,attendance_date",
-      }
-    );
-
-  if (error) throw error;
 }
 
 function App() {
@@ -699,7 +668,6 @@ const [loginLoading, setLoginLoading] = useState(false);
     useState("Teachers");
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [attendanceLoaded, setAttendanceLoaded] = useState(false);
-  const [attendanceSaving, setAttendanceSaving] = useState(false);
   const [attendanceError, setAttendanceError] = useState("");
   const [attendanceDate, setAttendanceDate] =
     useState(getLocalDateString);
@@ -1427,7 +1395,7 @@ async function exportStudentsToExcel() {
 
     return {
       student,
-      status: record?.status || "Present",
+      status: record?.status || "Not scanned",
       remarks: record?.remarks || "",
     };
   });
@@ -1436,88 +1404,8 @@ async function exportStudentsToExcel() {
       summary[row.status] = (summary[row.status] || 0) + 1;
       return summary;
     },
-    { Present: 0, Absent: 0, Late: 0 }
+    { Present: 0, Absent: 0, Late: 0, "Not scanned": 0 }
   );
-
-  function updateAttendanceRecord(studentLrn, field, value) {
-    if (!selectedAttendanceClass) return;
-
-    setAttendanceRecords((previous) => {
-      const existingIndex = previous.findIndex(
-        (record) =>
-          record.classId === selectedAttendanceClass.id &&
-          record.studentLrn === studentLrn &&
-          record.attendanceDate === attendanceDate
-      );
-      const existing =
-        existingIndex >= 0
-          ? previous[existingIndex]
-          : {
-              classId: selectedAttendanceClass.id,
-              studentLrn,
-              attendanceDate,
-              schoolYear:
-                selectedAttendanceClass.schoolYear,
-              status: "Present",
-              remarks: "",
-            };
-      const updated = { ...existing, [field]: value };
-
-      if (existingIndex >= 0) {
-        return previous.map((record, index) =>
-          index === existingIndex ? updated : record
-        );
-      }
-
-      return [...previous, updated];
-    });
-  }
-
-  async function saveAttendance() {
-    if (!session || !selectedAttendanceClass) return;
-
-    const records = attendanceRows.map((row) => ({
-      classId: selectedAttendanceClass.id,
-      studentLrn: row.student.lrn,
-      attendanceDate,
-      schoolYear: selectedAttendanceClass.schoolYear,
-      status: row.status,
-      remarks: row.remarks,
-    }));
-
-    setAttendanceSaving(true);
-    setAttendanceError("");
-
-    try {
-      await saveAttendanceToSupabase(
-        records,
-        session.user.id
-      );
-      setAttendanceRecords((previous) => {
-        const merged = new Map(
-          previous.map((record) => [
-            `${record.classId}:${record.studentLrn}:${record.attendanceDate}`,
-            record,
-          ])
-        );
-        records.forEach((record) =>
-          merged.set(
-            `${record.classId}:${record.studentLrn}:${record.attendanceDate}`,
-            record
-          )
-        );
-        return Array.from(merged.values());
-      });
-      setSuccessMessage("Attendance saved successfully.");
-    } catch (error) {
-      console.error("Unable to save attendance:", error);
-      setAttendanceError(
-        `Unable to save attendance: ${error.message || "Unknown database error"}`
-      );
-    } finally {
-      setAttendanceSaving(false);
-    }
-  }
 
   function openAddModal() {
     setEditingId(null);
@@ -3019,6 +2907,10 @@ function renderImportModal() {
                 <span>Late</span>
                 <strong>{attendanceSummary.Late}</strong>
               </div>
+              <div>
+                <span>Not Scanned</span>
+                <strong>{attendanceSummary["Not scanned"]}</strong>
+              </div>
             </div>
 
             <div className="table-panel">
@@ -3029,23 +2921,24 @@ function renderImportModal() {
                     {selectedAttendanceClass.section}
                   </h3>
                   <p>
+                    Adviser:{" "}
+                    {getTeacherName(
+                      selectedAttendanceClass.adviserId
+                    )}
+                  </p>
+                  {selectedAttendanceClass.substituteTeacherId && (
+                    <p>
+                      Substitute Teacher:{" "}
+                      {getTeacherName(
+                        selectedAttendanceClass.substituteTeacherId
+                      )}
+                    </p>
+                  )}
+                  <p>
                     {selectedAttendanceClass.schoolYear} |{" "}
                     {attendanceDate}
                   </p>
                 </div>
-                <button
-                  className="primary-button"
-                  onClick={saveAttendance}
-                  disabled={
-                    attendanceSaving ||
-                    !attendanceLoaded ||
-                    attendanceRows.length === 0
-                  }
-                >
-                  {attendanceSaving
-                    ? "Saving..."
-                    : "Save Attendance"}
-                </button>
               </div>
 
               <div className="table-responsive">
@@ -3072,36 +2965,19 @@ function renderImportModal() {
                         </td>
                         <td>{row.student.lrn}</td>
                         <td>
-                          <select
-                            className="attendance-status"
-                            value={row.status}
-                            onChange={(event) =>
-                              updateAttendanceRecord(
-                                row.student.lrn,
-                                "status",
-                                event.target.value
-                              )
-                            }
+                          <span
+                            className={`status-badge ${
+                              row.status === "Present"
+                                ? "enrolled"
+                                : row.status === "Late"
+                                  ? "pending"
+                                  : "archived"
+                            }`}
                           >
-                            <option value="Present">Present</option>
-                            <option value="Absent">Absent</option>
-                            <option value="Late">Late</option>
-                          </select>
+                            {row.status}
+                          </span>
                         </td>
-                        <td>
-                          <input
-                            className="attendance-remarks"
-                            value={row.remarks}
-                            onChange={(event) =>
-                              updateAttendanceRecord(
-                                row.student.lrn,
-                                "remarks",
-                                event.target.value
-                              )
-                            }
-                            placeholder="Optional remarks"
-                          />
-                        </td>
+                        <td>{row.remarks || "—"}</td>
                       </tr>
                     ))}
                     {attendanceRows.length === 0 && (
