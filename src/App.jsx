@@ -1,6 +1,7 @@
 
 import { useState, useEffect } from "react";
 import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { supabase } from "./supabaseClient";
 import "./App.css";
 
@@ -91,6 +92,134 @@ const CLASS_IMPORT_HEADERS = [
   "Adviser Employee ID",
   "Substitute Employee ID",
 ];
+
+function createProfessionalWorksheet(
+  workbook,
+  sheetName,
+  title,
+  headers,
+  rows
+) {
+  const worksheet = workbook.addWorksheet(sheetName, {
+    views: [{ state: "frozen", ySplit: 4 }],
+  });
+
+  worksheet.mergeCells(1, 1, 1, headers.length);
+  worksheet.getCell("A1").value = title;
+  worksheet.getCell("A1").font = {
+    bold: true,
+    size: 18,
+    color: { argb: "FFFFFFFF" },
+  };
+  worksheet.getCell("A1").fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF7B1E34" },
+  };
+  worksheet.getCell("A1").alignment = {
+    vertical: "middle",
+    horizontal: "left",
+  };
+  worksheet.getRow(1).height = 32;
+
+  worksheet.mergeCells(2, 1, 2, headers.length);
+  worksheet.getCell("A2").value =
+    `San Pascual Integrated School | Generated ${new Date().toLocaleDateString()}`;
+  worksheet.getCell("A2").font = {
+    italic: true,
+    size: 10,
+    color: { argb: "FF68758A" },
+  };
+
+  worksheet.addRow([]);
+  worksheet.addRow(headers);
+
+  const headerRow = worksheet.getRow(4);
+  headerRow.height = 24;
+  headerRow.eachCell((cell) => {
+    cell.font = {
+      bold: true,
+      color: { argb: "FFFFFFFF" },
+    };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF267A57" },
+    };
+    cell.alignment = {
+      vertical: "middle",
+      horizontal: "center",
+    };
+    cell.border = {
+      bottom: { style: "thin", color: { argb: "FF1F5E46" } },
+    };
+  });
+
+  rows.forEach((row, rowIndex) => {
+    const excelRow = worksheet.addRow(row);
+    excelRow.height = 22;
+    excelRow.eachCell((cell) => {
+      cell.alignment = {
+        vertical: "middle",
+        wrapText: true,
+      };
+      cell.border = {
+        bottom: {
+          style: "thin",
+          color: { argb: "FFE4E8EF" },
+        },
+      };
+
+      if (rowIndex % 2 === 1) {
+        cell.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: "FFF7F9FB" },
+        };
+      }
+    });
+  });
+
+  worksheet.autoFilter = {
+    from: { row: 4, column: 1 },
+    to: { row: 4 + rows.length, column: headers.length },
+  };
+
+  headers.forEach((header, index) => {
+    const longestValue = rows.reduce(
+      (longest, row) =>
+        Math.max(longest, String(row[index] || "").length),
+      String(header).length
+    );
+    worksheet.getColumn(index + 1).width =
+      Math.min(Math.max(longestValue + 4, 12), 34);
+  });
+
+  worksheet.pageSetup = {
+    orientation: "landscape",
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+  };
+
+  return worksheet;
+}
+
+async function downloadProfessionalWorkbook(workbook, fileName) {
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
 
 const uppercaseStudentFields = new Set([
   "firstName",
@@ -1067,7 +1196,7 @@ function downloadExcelTemplate() {
   );
 }
 
-function exportStudentsToExcel() {
+async function exportStudentsToExcel() {
   const headers = [
     "LRN",
     "First Name",
@@ -1090,20 +1219,16 @@ function exportStudentsToExcel() {
     student.status || "",
   ]);
 
-  const worksheet = XLSX.utils.aoa_to_sheet([
-    headers,
-    ...rows,
-  ]);
-
-  const workbook = XLSX.utils.book_new();
-
-  XLSX.utils.book_append_sheet(
+  const workbook = new ExcelJS.Workbook();
+  createProfessionalWorksheet(
     workbook,
-    worksheet,
-    "Students"
+    "Students",
+    "PROJECT E-ATTEND - STUDENT RECORDS",
+    headers,
+    rows
   );
 
-  XLSX.writeFile(
+  await downloadProfessionalWorkbook(
     workbook,
     "PROJECT_E-ATTEND_Students.xlsx"
   );
@@ -1656,7 +1781,7 @@ async function handleLogout() {
     closeClassModal();
   }
 
-  function exportAdvisers() {
+  async function exportAdvisers() {
     const adviserRows = teachers.map((teacher) => [
       teacher.employeeId || "",
       teacher.firstName || "",
@@ -1667,24 +1792,22 @@ async function handleLogout() {
       teacher.status || "Active",
     ]);
 
-    const workbook = XLSX.utils.book_new();
-
-    XLSX.utils.book_append_sheet(
+    const workbook = new ExcelJS.Workbook();
+    createProfessionalWorksheet(
       workbook,
-      XLSX.utils.aoa_to_sheet([
-        ADVISER_IMPORT_HEADERS,
-        ...adviserRows,
-      ]),
-      "Advisers"
+      "Advisers",
+      "PROJECT E-ATTEND - ADVISER RECORDS",
+      ADVISER_IMPORT_HEADERS,
+      adviserRows
     );
 
-    XLSX.writeFile(
+    await downloadProfessionalWorkbook(
       workbook,
       "PROJECT_E-ATTEND_Advisers.xlsx"
     );
   }
 
-  function exportClasses() {
+  async function exportClasses() {
     const classRows = classes.map((classRecord) => {
       const adviser = teachers.find(
         (teacher) => teacher.id === classRecord.adviserId
@@ -1704,18 +1827,16 @@ async function handleLogout() {
       ];
     });
 
-    const workbook = XLSX.utils.book_new();
-
-    XLSX.utils.book_append_sheet(
+    const workbook = new ExcelJS.Workbook();
+    createProfessionalWorksheet(
       workbook,
-      XLSX.utils.aoa_to_sheet([
-        CLASS_IMPORT_HEADERS,
-        ...classRows,
-      ]),
-      "Classes"
+      "Classes",
+      "PROJECT E-ATTEND - CLASS RECORDS",
+      CLASS_IMPORT_HEADERS,
+      classRows
     );
 
-    XLSX.writeFile(
+    await downloadProfessionalWorkbook(
       workbook,
       "PROJECT_E-ATTEND_Classes.xlsx"
     );
