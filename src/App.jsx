@@ -1366,7 +1366,7 @@ console.log("PROJECT E-ATTEND: APP COMPONENT LOADED");
       <div className="login-page">
         <div className="login-card">
           <img
-            src="/images/spis-logo.png"
+            src={`${import.meta.env.BASE_URL}images/spis-logo.png`}
             alt="SPIS Logo"
             className="school-logo"
           />
@@ -1415,7 +1415,7 @@ console.log("PROJECT E-ATTEND: APP COMPONENT LOADED");
       <aside className={`sidebar ${collapsed ? "collapsed" : ""}`}>
         <div className="brand">
           <img
-            src="/images/spis-logo.png"
+            src={`${import.meta.env.BASE_URL}images/spis-logo.png`}
             alt="San Pascual Integrated School Logo"
             className="school-logo"
           />
