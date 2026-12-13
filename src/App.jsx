@@ -497,6 +497,7 @@ function toSupabaseClass(classRecord, userId) {
     id: classRecord.id,
     user_id: userId,
     grade: classRecord.grade,
+    grade_level: classRecord.grade,
     section: classRecord.section,
     school_year: classRecord.schoolYear,
     adviser_id: classRecord.adviserId || null,
@@ -508,7 +509,7 @@ function toSupabaseClass(classRecord, userId) {
 function fromSupabaseClass(classRecord) {
   return {
     id: classRecord.id,
-    grade: classRecord.grade,
+    grade: classRecord.grade ?? classRecord.grade_level,
     section: classRecord.section,
     schoolYear: classRecord.school_year,
     adviserId: classRecord.adviser_id || "",

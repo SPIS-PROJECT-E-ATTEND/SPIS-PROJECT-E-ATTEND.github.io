@@ -98,6 +98,7 @@ ALTER TABLE public.classes
   DROP COLUMN IF EXISTS subject,
   ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
   ADD COLUMN IF NOT EXISTS grade text,
+  ADD COLUMN IF NOT EXISTS grade_level text,
   ADD COLUMN IF NOT EXISTS section text,
   ADD COLUMN IF NOT EXISTS school_year text,
   ADD COLUMN IF NOT EXISTS adviser_id uuid REFERENCES public.teachers(id) ON DELETE SET NULL,
