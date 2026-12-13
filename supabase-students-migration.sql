@@ -148,6 +148,66 @@ CREATE UNIQUE INDEX IF NOT EXISTS attendance_user_class_student_date_key
     attendance_date
   );
 
+CREATE OR REPLACE FUNCTION public.record_qr_attendance(
+  p_class_id uuid,
+  p_student_lrn text,
+  p_attendance_date date,
+  p_school_year text,
+  p_status text,
+  p_remarks text
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  INSERT INTO public.attendance (
+    user_id,
+    class_id,
+    student_lrn,
+    attendance_date,
+    school_year,
+    status,
+    remarks,
+    updated_at
+  )
+  VALUES (
+    auth.uid(),
+    p_class_id,
+    p_student_lrn,
+    p_attendance_date,
+    p_school_year,
+    p_status,
+    p_remarks,
+    now()
+  )
+  ON CONFLICT (
+    user_id,
+    class_id,
+    student_lrn,
+    attendance_date
+  )
+  DO UPDATE SET
+    status = EXCLUDED.status,
+    remarks = EXCLUDED.remarks,
+    updated_at = now();
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.record_qr_attendance(
+  uuid,
+  text,
+  date,
+  text,
+  text,
+  text
+) TO authenticated;
+
 ALTER TABLE public.attendance ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Users can read their own attendance" ON public.attendance;

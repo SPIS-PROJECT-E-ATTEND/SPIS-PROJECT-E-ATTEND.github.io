@@ -744,23 +744,17 @@ async function recordQrAttendance(
   }
 
   const attendanceDate = getLocalDateString();
-  const record = {
-    user_id: userId,
-    class_id: classRecord.id,
-    student_lrn: student.lrn,
-    attendance_date: attendanceDate,
-    school_year: student.schoolYear,
-    status: "Present",
-    remarks: "QR scan",
-    updated_at: new Date().toISOString(),
-  };
-
-  const { error } = await supabase
-    .from("attendance")
-    .upsert(record, {
-      onConflict:
-        "user_id,class_id,student_lrn,attendance_date",
-    });
+  const { error } = await supabase.rpc(
+    "record_qr_attendance",
+    {
+      p_class_id: classRecord.id,
+      p_student_lrn: student.lrn,
+      p_attendance_date: attendanceDate,
+      p_school_year: student.schoolYear,
+      p_status: "Present",
+      p_remarks: "QR scan",
+    }
+  );
 
   if (error) throw error;
 
