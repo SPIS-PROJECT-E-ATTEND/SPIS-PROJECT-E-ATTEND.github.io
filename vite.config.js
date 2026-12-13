@@ -5,5 +5,5 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react()],
   envDir: '../',
-  base: '/project-e-attend/',
+  base: '/SPIS-PROJECT-E-ATTEND/',
 })
