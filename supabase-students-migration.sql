@@ -14,6 +14,7 @@ ALTER TABLE public.students
   ADD COLUMN IF NOT EXISTS status text,
   ADD COLUMN IF NOT EXISTS photo text,
   ADD COLUMN IF NOT EXISTS parent_user_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS parent_username text,
   ADD COLUMN IF NOT EXISTS qr_token uuid,
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 

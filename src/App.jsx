@@ -78,6 +78,34 @@ function getMonthDateRange(monthValue) {
   return getDateRange(`${monthValue}-01`, numberOfDays);
 }
 
+function createParentUsername(firstName, lastName, lrn) {
+  const name = `${firstName}-${lastName}`
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const suffix = lrn.slice(-4);
+  return `${name}-${suffix}`;
+}
+
+function createTemporaryPassword() {
+  const characters =
+    "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const values = new Uint32Array(10);
+  crypto.getRandomValues(values);
+  return Array.from(
+    values,
+    (value) => characters[value % characters.length]
+  ).join("");
+}
+
+function parentUsernameToEmail(username) {
+  return username.includes("@")
+    ? username.trim()
+    : `${username.trim().toLowerCase()}@parent.project-e-attend.local`;
+}
+
 function createStudentQrPayload(student, userId) {
   return JSON.stringify({
     type: "PROJECT_E_ATTEND",
@@ -120,6 +148,7 @@ const emptyForm = {
   status: "Enrolled",
   photo: "",
   parentUserId: "",
+  parentUsername: "",
   qrToken: "",
 };
 
@@ -479,6 +508,7 @@ function toSupabaseStudent(student, userId) {
     status: student.status,
     photo: student.photo,
     parent_user_id: student.parentUserId || null,
+    parent_username: student.parentUsername || null,
     qr_token: student.qrToken || crypto.randomUUID(),
   };
 }
@@ -496,6 +526,7 @@ function fromSupabaseStudent(student) {
     status: student.status,
     photo: student.photo || "",
     parentUserId: student.parent_user_id || "",
+    parentUsername: student.parent_username || "",
     qrToken: student.qr_token || "",
   };
 }
@@ -755,6 +786,27 @@ async function markNotificationRead(notificationId) {
   if (error) throw error;
 }
 
+async function createParentAccountForStudent(
+  student,
+  username,
+  temporaryPassword
+) {
+  const { data, error } = await supabase.functions.invoke(
+    "create-parent-account",
+    {
+      body: {
+        student_lrn: student.lrn,
+        parent_username: username,
+        temporary_password: temporaryPassword,
+      },
+    }
+  );
+
+  if (error) throw error;
+
+  return data;
+}
+
 async function recordQrAttendance(
   studentLrn,
   qrToken,
@@ -865,6 +917,12 @@ const [loginLoading, setLoginLoading] = useState(false);
     useState([]);
   const [parentNotificationsLoaded, setParentNotificationsLoaded] =
     useState(false);
+  const [newParentPassword, setNewParentPassword] =
+    useState("");
+  const [confirmParentPassword, setConfirmParentPassword] =
+    useState("");
+  const [parentPasswordMessage, setParentPasswordMessage] =
+    useState("");
   const [qrCodeData, setQrCodeData] = useState({});
   const [qrSearchTerm, setQrSearchTerm] = useState("");
   const [qrScannerActive, setQrScannerActive] =
@@ -2078,7 +2136,7 @@ async function exportStudentsToExcel() {
     reader.readAsDataURL(file);
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setFormError("");
 
@@ -2115,15 +2173,27 @@ async function exportStudentsToExcel() {
       return;
     }
 
+    const parentUsername =
+      formData.parentUsername ||
+      createParentUsername(
+        formData.firstName,
+        formData.lastName,
+        formData.lrn
+      );
+    const studentRecord = {
+      ...formData,
+      parentUsername,
+      qrToken:
+        formData.qrToken || crypto.randomUUID(),
+    };
+
     if (editingId !== null) {
       setStudents((previous) =>
         previous.map((student) =>
           student.id === editingId
             ? {
-                ...formData,
+                ...studentRecord,
                 id: editingId,
-                qrToken:
-                  formData.qrToken || crypto.randomUUID(),
               }
             : student
         )
@@ -2132,17 +2202,72 @@ async function exportStudentsToExcel() {
       setStudents((previous) => [
         ...previous,
         {
-          ...formData,
+          ...studentRecord,
           id: Date.now(),
-          qrToken: crypto.randomUUID(),
         },
       ]);
     }
-    setSuccessMessage(
-      editingId !== null
-        ? "Student record successfully updated!"
-        : "Student successfully added!"
-    );
+
+    if (
+      session &&
+      !formData.parentUserId &&
+      studentRecord.parentUsername
+    ) {
+      const temporaryPassword = createTemporaryPassword();
+
+      try {
+        await saveStudentsToSupabase(
+          [
+            {
+              ...studentRecord,
+              id: editingId || Date.now(),
+            },
+          ],
+          session.user.id
+        );
+
+        const result = await createParentAccountForStudent(
+          {
+            ...studentRecord,
+            id: editingId || Date.now(),
+          },
+          parentUsername,
+          temporaryPassword
+        );
+
+        setStudents((previous) =>
+          previous.map((student) =>
+            student.lrn === studentRecord.lrn
+              ? {
+                  ...student,
+                  parentUserId:
+                    result.parent_user_id,
+                  parentUsername,
+                }
+              : student
+          )
+        );
+        setSuccessMessage(
+          `Parent login created: ${parentUsername} / ${temporaryPassword}`
+        );
+      } catch (error) {
+        console.error(
+          "Unable to create parent account:",
+          error
+        );
+        setFormError(
+          error.message ||
+            "Unable to create the parent login."
+        );
+        return;
+      }
+    } else {
+      setSuccessMessage(
+        editingId !== null
+          ? "Student record successfully updated!"
+          : "Student successfully added!"
+      );
+    }
     closeModal();
   }
 
@@ -2174,7 +2299,7 @@ async function exportStudentsToExcel() {
 
   try {
     const { error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
+      email: parentUsernameToEmail(email),
       password: password,
     });
 
@@ -3566,6 +3691,40 @@ function renderImportModal() {
   }
 
   function renderParentNotificationsPage() {
+    async function changeParentPassword(event) {
+      event.preventDefault();
+      setParentPasswordMessage("");
+
+      if (newParentPassword.length < 6) {
+        setParentPasswordMessage(
+          "Password must contain at least 6 characters."
+        );
+        return;
+      }
+
+      if (newParentPassword !== confirmParentPassword) {
+        setParentPasswordMessage(
+          "Passwords do not match."
+        );
+        return;
+      }
+
+      const { error } = await supabase.auth.updateUser({
+        password: newParentPassword,
+      });
+
+      if (error) {
+        setParentPasswordMessage(error.message);
+        return;
+      }
+
+      setNewParentPassword("");
+      setConfirmParentPassword("");
+      setParentPasswordMessage(
+        "Password changed successfully."
+      );
+    }
+
     async function openNotification(notification) {
       if (notification.readAt) return;
 
@@ -3598,6 +3757,48 @@ function renderImportModal() {
               QR attendance updates for your linked student.
             </p>
           </div>
+
+          <form
+            className="parent-password-form"
+            onSubmit={changeParentPassword}
+          >
+            <h3>Change Password</h3>
+            <div className="form-grid">
+              <div className="form-group">
+                <label>New Password</label>
+                <input
+                  type="password"
+                  value={newParentPassword}
+                  onChange={(event) =>
+                    setNewParentPassword(event.target.value)
+                  }
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label>Confirm Password</label>
+                <input
+                  type="password"
+                  value={confirmParentPassword}
+                  onChange={(event) =>
+                    setConfirmParentPassword(event.target.value)
+                  }
+                  required
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="primary-button"
+            >
+              Change Password
+            </button>
+            {parentPasswordMessage && (
+              <p className="parent-password-message">
+                {parentPasswordMessage}
+              </p>
+            )}
+          </form>
         </div>
 
         {!parentNotificationsLoaded ? (
@@ -4088,12 +4289,12 @@ console.log("PROJECT E-ATTEND: APP COMPONENT LOADED");
           <h3>Account Login</h3>
 
           <form onSubmit={handleLogin}>
-            <label>Email Address</label>
+            <label>Username or Email Address</label>
             <input
               type="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              placeholder="Enter your email"
+              placeholder="Enter your username or email"
               required
             />
 
@@ -4434,19 +4635,19 @@ console.log("PROJECT E-ATTEND: APP COMPONENT LOADED");
                   </select>
                 </div>
 
-                <div className="form-group">
-                  <label>Parent Account ID</label>
-                  <input
-                    name="parentUserId"
-                    value={formData.parentUserId}
-                    onChange={handleInputChange}
-                    placeholder="Supabase parent account UUID"
-                  />
-                  <small>
-                    The parent account that should receive in-app
-                    attendance notifications.
-                  </small>
-                </div>
+                {formData.parentUsername && (
+                  <div className="form-group">
+                    <label>Parent Username</label>
+                    <input
+                      value={formData.parentUsername}
+                      readOnly
+                    />
+                    <small>
+                      This username is generated automatically for
+                      the parent account.
+                    </small>
+                  </div>
+                )}
 
                 <div className="form-group">
                   <label>Student Photo</label>
